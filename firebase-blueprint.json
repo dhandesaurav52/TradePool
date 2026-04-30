@@ -1,0 +1,127 @@
+{
+  "entities": {
+    "Course": {
+      "title": "Course",
+      "description": "Educational course details",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "duration": { "type": "string" },
+        "level": { "type": "string", "enum": ["Beginner", "Intermediate", "Advanced"] },
+        "price": { "type": "string" },
+        "thumbnail": { "type": "string" },
+        "lessons": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" },
+              "videoUrl": { "type": "string" },
+              "content": { "type": "string" }
+            }
+          }
+        }
+      },
+      "required": ["id", "title", "description", "duration", "level", "price"]
+    },
+    "Testimonial": {
+      "title": "Testimonial",
+      "description": "Student reviews and success stories",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "review": { "type": "string" },
+        "rating": { "type": "integer" },
+        "location": { "type": "string" }
+      },
+      "required": ["id", "name", "review", "rating", "location"]
+    },
+    "Enquiry": {
+      "title": "Enquiry",
+      "description": "Contact form submissions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "message": { "type": "string" },
+        "date": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "email", "phone", "message", "date"]
+    },
+    "LandingPageSection": {
+      "title": "Landing Page Section",
+      "description": "Dynamic section for the home page",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string" },
+        "isVisible": { "type": "boolean" },
+        "order": { "type": "integer" },
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "description": { "type": "string" },
+        "animationStyle": { "type": "string" },
+        "buttons": { "type": "array" },
+        "media": { "type": "array" }
+      },
+      "required": ["id", "type", "isVisible", "order"]
+    },
+    "Advertisement": {
+      "title": "Advertisement",
+      "description": "Home page ads and banners",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string", "enum": ["banner", "video"] },
+        "url": { "type": "string" },
+        "redirectLink": { "type": "string" },
+        "placement": { "type": "string", "enum": ["top", "middle", "bottom", "between-sections"] },
+        "isVisible": { "type": "boolean" },
+        "order": { "type": "integer" }
+      },
+      "required": ["id", "type", "url", "redirectLink", "placement", "isVisible", "order"]
+    },
+    "LiveSession": {
+       "title": "Live Session Config",
+       "description": "Control for live session banner",
+       "type": "object",
+       "properties": {
+         "active": { "type": "boolean" },
+         "link": { "type": "string" },
+         "title": { "type": "string" }
+       }
+    }
+  },
+  "firestore": {
+    "/courses/{courseId}": {
+      "schema": "Course",
+      "description": "Collection of courses"
+    },
+    "/testimonials/{testimonialId}": {
+      "schema": "Testimonial",
+      "description": "Collection of testimonials"
+    },
+    "/enquiries/{enquiryId}": {
+      "schema": "Enquiry",
+      "description": "Collection of enquiries"
+    },
+    "/landingSections/{sectionId}": {
+      "schema": "LandingPageSection",
+      "description": "Dynamic landing page sections"
+    },
+    "/ads/{adId}": {
+      "schema": "Advertisement",
+      "description": "Home page advertisements"
+    },
+    "/settings/liveSession": {
+      "schema": "LiveSession",
+      "description": "Global live session settings"
+    }
+  }
+}
