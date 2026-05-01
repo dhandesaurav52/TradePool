@@ -1,5 +1,7 @@
 import { motion } from 'motion/react';
 import { Calendar, User, ArrowRight, ExternalLink } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { WHATSAPP_LINK } from '../constants';
 
 const STATIC_BLOGS = [
   {
@@ -30,21 +32,23 @@ const STATIC_BLOGS = [
 
 export default function Blog() {
   return (
-    <div className="bg-white py-24">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <header className="mb-16 text-center max-w-2xl mx-auto">
+    <div className="bg-primary min-h-screen pt-32 pb-24 relative overflow-hidden text-white">
+      <div className="absolute inset-0 bg-premium-grid opacity-10 pointer-events-none"></div>
+      
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+        <header className="mb-24 text-center max-w-3xl mx-auto">
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
           >
-            <div className="inline-block px-4 py-1.5 bg-accent/10 rounded-full text-accent font-bold text-xs uppercase tracking-widest mb-4">
-              Daily Insights
+            <div className="inline-flex items-center space-x-3 px-4 py-1.5 border border-white/10 bg-white/5 backdrop-blur-md rounded-full text-accent mb-8 italic">
+              <span className="text-[10px] font-black uppercase tracking-[0.4em]">Daily Intel</span>
             </div>
-            <h1 className="text-4xl md:text-5xl font-display font-black text-primary mb-6">
-              Trading Academy Blog
+            <h1 className="text-6xl md:text-9xl font-display font-black text-white mb-12 tracking-tight uppercase italic leading-none">
+              MARKET <br/><span className="text-accent underline underline-offset-8 decoration-accent/20">REPORTS</span>
             </h1>
-            <p className="text-gray-600 leading-relaxed">
-              Stay updated with the latest market concepts, trading strategies, and educational deep-dives.
+            <p className="text-gray-400 text-xl font-body leading-relaxed">
+              Stay updated with the latest market concepts, institutional protocols, and strategic deep-dives from the TradePool desk.
             </p>
           </motion.div>
         </header>
@@ -56,50 +60,55 @@ export default function Blog() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: i * 0.1 }}
-              className="group flex flex-col h-full bg-gray-50 rounded-3xl p-8 border border-gray-100 hover:bg-white hover:shadow-2xl hover:border-accent/10 transition-all duration-500"
+              className="group flex flex-col h-full premium-card p-10 hover:-translate-y-2 transition-all duration-500"
             >
-              <div className="flex items-center justify-between mb-4">
-                <span className="text-[10px] font-bold uppercase tracking-widest text-accent bg-accent/10 px-3 py-1 rounded-full">
+              <div className="flex items-center justify-between mb-8">
+                <span className="text-[10px] font-black uppercase tracking-[0.2em] text-accent italic">
                   {blog.category}
                 </span>
-                <div className="flex items-center text-xs text-gray-400">
-                   <Calendar className="w-3.5 h-3.5 mr-1.5" />
+                <div className="flex items-center text-[10px] text-gray-600 font-bold uppercase tracking-widest">
+                   <Calendar className="w-4 h-4 mr-2" />
                    {blog.date}
                 </div>
               </div>
               
-              <h3 className="text-xl font-bold text-primary mb-4 group-hover:text-gold transition-colors leading-snug">
+              <h3 className="text-3xl font-display font-black text-white mb-6 group-hover:text-accent transition-colors leading-none uppercase italic tracking-tight">
                 {blog.title}
               </h3>
               
-              <p className="text-gray-600 text-sm leading-relaxed mb-8 flex-grow">
+              <p className="text-gray-500 text-lg font-body leading-relaxed mb-10 flex-grow italic">
                 {blog.excerpt}
               </p>
               
-              <div className="mt-auto flex items-center justify-between pt-6 border-t border-gray-200/50">
-                <div className="flex items-center text-xs font-semibold text-primary">
-                  <User className="w-3.5 h-3.5 mr-1.5 text-accent" />
+              <div className="mt-auto flex items-center justify-between pt-8 border-t border-white/5">
+                <div className="flex items-center text-[10px] font-black text-gray-400 uppercase tracking-widest">
+                  <User className="w-4 h-4 mr-2 text-accent" />
                   {blog.author}
                 </div>
-                <a href="#" className="flex items-center text-xs font-bold text-primary hover:text-accent group/btn">
-                  Read More
-                  <ArrowRight className="ml-1.5 w-3.5 h-3.5 transform group-hover/btn:translate-x-1 transition-transform" />
-                </a>
+                <Link to="#" className="flex items-center text-[10px] font-black text-white hover:text-accent uppercase tracking-[0.3em] group/btn italic">
+                  Read Intel
+                  <ArrowRight className="ml-3 w-4 h-4 transform group-hover/btn:translate-x-2 transition-transform" />
+                </Link>
               </div>
             </motion.article>
           ))}
         </div>
 
-        <div className="mt-24 p-12 bg-primary rounded-[3rem] text-center text-white relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-accent/20 rounded-full blur-[100px]"></div>
-          <h2 className="text-3xl font-display font-bold mb-6 relative z-10">Want deeper market analysis?</h2>
-          <p className="text-gray-300 mb-10 max-w-xl mx-auto relative z-10 font-medium">
-             Join our community groups where we discuss live charts and technical patterns every single day.
-          </p>
-          <div className="flex justify-center gap-4 relative z-10">
-            <a href="#" className="bg-accent text-primary px-8 py-3 rounded-full font-bold hover:scale-105 transition-transform flex items-center">
-              Go to Community <ExternalLink className="ml-2 w-4 h-4" />
-            </a>
+        <div className="mt-32 premium-card p-16 md:p-24 text-center relative overflow-hidden bg-black group border-accent/20">
+          <div className="absolute inset-0 bg-premium-grid opacity-10"></div>
+          <div className="absolute top-0 right-0 w-96 h-96 bg-accent/5 blur-[120px] rounded-full"></div>
+          
+          <div className="relative z-10">
+            <span className="text-accent text-[10px] font-black uppercase tracking-[0.4em] mb-8 block italic">Community Intel</span>
+            <h2 className="text-4xl md:text-6xl font-display font-black text-white italic mb-8 uppercase tracking-tight">WANT DEEPER <br/><span className="text-accent underline underline-offset-8 decoration-accent/20">ANALYSIS?</span></h2>
+            <p className="text-gray-400 text-xl font-body mb-12 max-w-2xl mx-auto leading-relaxed">
+               Join our community protocols where we discuss live chart delivery and technical patterns every single day.
+            </p>
+            <div className="flex justify-center gap-8">
+              <a href={WHATSAPP_LINK} target="_blank" rel="noreferrer" className="px-14 py-6 bg-accent text-primary rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:bg-white hover:scale-105 transition-all shadow-[0_0_30px_rgba(234,179,8,0.2)] flex items-center">
+                Access Discussion <ExternalLink className="ml-3 w-4 h-4" />
+              </a>
+            </div>
           </div>
         </div>
       </div>

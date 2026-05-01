@@ -14,28 +14,34 @@ export default function Home() {
   const [featuredCourses, setFeaturedCourses] = useState<Course[]>([]);
   const [testimonials, setTestimonials] = useState<Testimonial[]>([]);
   const [liveSession, setLiveSession] = useState<{ active: boolean; link: string; title: string } | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const loadData = async () => {
-      const [l, a, c, t, live] = await Promise.all([
-        storage.get<LandingPageSection>(STORAGE_KEYS.LANDING_SECTIONS),
-        storage.get<Advertisement>(STORAGE_KEYS.ADS),
-        storage.get<Course>(STORAGE_KEYS.COURSES),
-        storage.get<Testimonial>(STORAGE_KEYS.TESTIMONIALS),
-        storage.getSettings(STORAGE_KEYS.LIVE_SESSION)
-      ]);
-      
-      setSections(l.sort((a, b) => a.order - b.order));
-      setAds(a.filter(ad => ad.isVisible));
-      setFeaturedCourses(c.slice(0, 3));
-      setTestimonials(t.slice(0, 3));
-      if (live) setLiveSession(live as any);
+      setLoading(true);
+      try {
+        const [l, a, c, t, live] = await Promise.all([
+          storage.get<LandingPageSection>(STORAGE_KEYS.LANDING_SECTIONS),
+          storage.get<Advertisement>(STORAGE_KEYS.ADS),
+          storage.get<Course>(STORAGE_KEYS.COURSES),
+          storage.get<Testimonial>(STORAGE_KEYS.TESTIMONIALS),
+          storage.getSettings(STORAGE_KEYS.LIVE_SESSION)
+        ]);
+        
+        setSections(l.sort((a, b) => a.order - b.order));
+        setAds(a.filter(ad => ad.isVisible));
+        setFeaturedCourses(c.slice(0, 3));
+        setTestimonials(t.slice(0, 3));
+        if (live) setLiveSession(live as any);
+      } finally {
+        setLoading(false);
+      }
     };
 
     loadData();
   }, []);
 
-  const transformMediaUrl = (url: string, type: 'image' | 'video') => {
+  const transformMediaUrl = (url: string, type: 'image' | 'video' | 'youtube') => {
     if (!url) return url;
     const trimmed = url.trim();
 
@@ -107,37 +113,25 @@ export default function Home() {
       const isExternal = btn.link.startsWith('http') || btn.link.includes('t.me') || btn.link.includes('wa.me');
       let link = btn.link;
       
-      // Fix missing protocol for telegram/whatsapp if needed
       if ((link.includes('t.me') || link.includes('wa.me')) && !link.startsWith('http')) {
         link = `https://${link}`;
       }
 
+      const btnClass = `px-8 py-4 rounded-md text-[10px] font-black uppercase tracking-[0.2em] transform transition-all active:scale-95 inline-block ${
+        btn.variant === 'primary' ? 'bg-accent text-primary shadow-[0_0_20px_rgba(234,179,8,0.2)]' :
+        btn.variant === 'secondary' ? 'bg-white text-primary' : 'bg-white/5 border border-white/20 text-white hover:bg-white hover:text-primary'
+      }`;
+
       if (isExternal) {
         return (
-          <a
-            key={btn.id}
-            href={link}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`px-8 py-4 rounded-full font-bold transition-transform hover:scale-105 inline-block ${
-              btn.variant === 'primary' ? 'bg-accent text-primary' :
-              btn.variant === 'secondary' ? 'bg-whatsapp text-white' : 'border-2 border-white/20 text-white'
-            }`}
-          >
+          <a key={btn.id} href={link} target="_blank" rel="noopener noreferrer" className={btnClass}>
             {btn.label}
           </a>
         );
       }
 
       return (
-        <Link
-          key={btn.id}
-          to={link}
-          className={`px-8 py-4 rounded-full font-bold transition-transform hover:scale-105 inline-block ${
-            btn.variant === 'primary' ? 'bg-accent text-primary' :
-            btn.variant === 'secondary' ? 'bg-whatsapp text-white' : 'border-2 border-white/20 text-white'
-          }`}
-        >
+        <Link key={btn.id} to={link} className={btnClass}>
           {btn.label}
         </Link>
       );
@@ -145,182 +139,148 @@ export default function Home() {
 
     switch (section.type) {
       case 'hero':
-        const layout = section.layout || 'side-by-side';
-        if (layout === 'centered') {
-          return (
-            <section key={section.id} className="relative bg-primary text-white pt-24 pb-24 lg:pt-32 lg:pb-32 overflow-hidden text-center">
-              <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/carbon-fibre.png')] opacity-10"></div>
-              <div className="max-w-4xl mx-auto px-4 sm:px-6 relative z-10">
-                <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }} className="mb-12">
-                  <h1 className="text-4xl md:text-6xl font-display font-extrabold leading-tight mb-6">
-                    {section.title}
+        const heroLayout = section.layout || 'side-by-side';
+        return (
+          <section key={section.id} className="relative bg-primary min-h-screen flex items-center overflow-hidden">
+            {/* Grid Background */}
+            <div className="absolute inset-0 bg-premium-grid opacity-20"></div>
+            
+            {heroLayout === 'fullscreen-bg' && section.media && section.media.length > 0 && (
+              <div className="absolute inset-0 z-0">
+                {renderMedia(section.media, section.animationStyle)}
+                <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px]"></div>
+              </div>
+            )}
+
+            <div className="max-w-7xl mx-auto px-4 relative z-10 w-full py-32">
+              <div className={`flex flex-col ${
+                heroLayout === 'side-by-side' ? 'lg:flex-row items-center gap-20' :
+                heroLayout === 'split-reversed' ? 'lg:flex-row-reverse items-center gap-20' :
+                'items-center text-center'
+              }`}>
+                
+                <motion.div 
+                  initial={{ opacity: 0, y: 30 }} 
+                  whileInView={{ opacity: 1, y: 0 }} 
+                  viewport={{ once: true }}
+                  transition={{ duration: 0.8 }}
+                  className={`${(heroLayout === 'side-by-side' || heroLayout === 'split-reversed') ? 'lg:w-1/2 text-left' : 'max-w-4xl'}`}
+                >
+                  {/* Badge */}
+                  <div className={`inline-flex items-center space-x-3 px-4 py-2 rounded-full border border-white/10 bg-white/5 backdrop-blur-md mb-10 ${heroLayout === 'centered' || heroLayout === 'fullscreen-bg' ? 'mx-auto' : ''}`}>
+                     <div className="w-2 h-2 bg-accent rounded-full animate-pulse" />
+                     <span className="text-[10px] font-black text-gray-400 uppercase tracking-[0.4em] italic leading-none">Intelligence Hub • LIVE_NODE_ACTIVE</span>
+                  </div>
+
+                  {/* Headline */}
+                  <h1 className="text-5xl md:text-8xl font-display font-black leading-[0.9] mb-10 text-white uppercase italic tracking-tighter">
+                     {section.title.split(' ').map((word, i) => (
+                       <span key={i} className={word.toUpperCase() === 'MARKETS' || word.toUpperCase() === 'FINANCIAL' || word.toUpperCase() === 'TRADING' ? 'text-accent' : ''}>
+                         {word}{' '}
+                       </span>
+                     ))}
                   </h1>
-                  <p className="text-lg text-gray-300 mb-10 leading-relaxed mx-auto">{section.description}</p>
-                  <div className="flex flex-wrap justify-center gap-4">
-                    {section.buttons?.map(btn => renderButton(btn))}
+
+                  {/* Description */}
+                  <p className={`text-lg md:text-xl text-gray-400 mb-12 leading-relaxed font-body ${heroLayout === 'centered' || heroLayout === 'fullscreen-bg' ? 'mx-auto max-w-2xl' : 'max-w-xl'}`}>
+                     {section.description}
+                  </p>
+
+                  {/* Buttons */}
+                  <div className={`flex flex-wrap gap-6 mb-16 ${heroLayout === 'centered' || heroLayout === 'fullscreen-bg' ? 'justify-center' : 'justify-start'}`}>
+                     {section.buttons?.map(btn => {
+                        const isExternal = btn.link.startsWith('http') || btn.link.includes('t.me') || btn.link.includes('wa.me');
+                        const btnClass = `px-12 py-5 rounded-md text-[11px] font-black uppercase tracking-[0.3em] transform transition-all active:scale-95 flex items-center shadow-2xl italic ${
+                          btn.variant === 'primary' 
+                            ? 'bg-accent text-primary hover:bg-white shadow-accent/20' 
+                            : 'bg-white/5 border border-white/20 text-white hover:bg-white hover:text-primary'
+                        }`;
+                        
+                        if (isExternal) return (
+                          <a key={btn.id} href={btn.link} target="_blank" rel="noopener noreferrer" className={btnClass}>
+                             {btn.variant === 'primary' && <PlayCircle className="w-4 h-4 mr-3" />}
+                             {btn.label}
+                          </a>
+                        );
+                        return (
+                          <Link key={btn.id} to={btn.link} className={btnClass}>
+                             {btn.variant === 'primary' && <PlayCircle className="w-4 h-4 mr-3" />}
+                             {btn.label}
+                          </Link>
+                        );
+                     })}
                   </div>
                 </motion.div>
-                {section.media && section.media.length > 0 && (
+
+                {(heroLayout === 'side-by-side' || heroLayout === 'split-reversed') && section.media && section.media.length > 0 && (
                   <motion.div 
-                    initial={{ opacity: 0, scale: 0.95 }} 
-                    animate={{ opacity: 1, scale: 1 }} 
-                    transition={{ delay: 0.3, duration: 0.8 }}
-                    className="max-w-5xl mx-auto h-[300px] md:h-[500px] shadow-2xl rounded-3xl overflow-hidden"
+                    initial={{ opacity: 0, scale: 0.9 }}
+                    whileInView={{ opacity: 1, scale: 1 }}
+                    viewport={{ once: true }}
+                    transition={{ duration: 1, ease: "easeOut" }}
+                    className="lg:w-1/2 w-full aspect-[4/3] lg:aspect-square relative"
                   >
-                    {renderMedia(section.media, section.animationStyle)}
+                    <div className="absolute inset-0 bg-accent/20 blur-[100px] rounded-full animate-pulse"></div>
+                    <div className="relative h-full w-full border border-white/10 rounded-[3rem] overflow-hidden shadow-2xl p-4 bg-white/5 backdrop-blur-3xl">
+                       {renderMedia(section.media, section.animationStyle)}
+                    </div>
                   </motion.div>
                 )}
               </div>
-            </section>
-          );
-        }
 
-        if (layout === 'fullscreen-bg') {
-          const mainMedia = section.media?.[0];
-          const bgUrl = mainMedia ? transformMediaUrl(mainMedia.url, mainMedia.type) : '';
-          
-          return (
-            <section key={section.id} className="relative min-h-[80vh] flex items-center bg-primary text-white overflow-hidden">
-              {mainMedia?.type === 'image' && bgUrl ? (
-                <div className="absolute inset-0 z-0">
-                  <img src={bgUrl} className="w-full h-full object-cover opacity-40" alt="" referrerPolicy="no-referrer" />
-                  <div className="absolute inset-0 bg-gradient-to-t from-primary via-primary/60 to-transparent"></div>
-                </div>
-              ) : (
-                <div className="absolute inset-0 z-0 opacity-20">
-                  <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/carbon-fibre.png')]"></div>
-                </div>
-              )}
-              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10 py-24">
-                <div className="max-w-3xl">
-                  <motion.div initial={{ opacity: 0, x: -30 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.8 }}>
-                    <span className="inline-block px-4 py-1.5 rounded-full bg-accent text-primary text-xs font-black uppercase tracking-widest mb-6">Exclusive Program</span>
-                    <h1 className="text-5xl md:text-8xl font-display font-black leading-[0.9] mb-8">
-                      {section.title}
-                    </h1>
-                    <p className="text-xl text-white/80 mb-12 leading-relaxed border-l-4 border-accent pl-8">
-                      {section.description}
-                    </p>
-                    <div className="flex flex-wrap gap-6">
-                      {section.buttons?.map(btn => renderButton(btn))}
-                    </div>
-                  </motion.div>
-                </div>
-              </div>
-            </section>
-          );
-        }
-
-        return (
-          <section key={section.id} className="relative bg-primary text-white pt-24 pb-32 lg:pt-32 lg:pb-48 overflow-hidden">
-            <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/carbon-fibre.png')] opacity-10"></div>
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-              <div className={`grid grid-cols-1 lg:grid-cols-2 gap-16 items-center ${layout === 'split-reversed' ? 'lg:flex-row-reverse' : ''}`}>
-                <motion.div 
-                  initial={{ opacity: 0, x: layout === 'split-reversed' ? 30 : -30 }} 
-                  animate={{ opacity: 1, x: 0 }} 
-                  transition={{ duration: 0.6 }}
-                  className={layout === 'split-reversed' ? 'lg:order-2' : ''}
-                >
-                  <h1 className="text-4xl md:text-6xl lg:text-7xl font-display font-extrabold leading-tight mb-6">
-                    {section.title}
-                  </h1>
-                  <p className="text-lg text-gray-300 mb-10 leading-relaxed max-w-2xl">{section.description}</p>
-                  <div className="flex flex-wrap gap-4">
-                    {section.buttons?.map(btn => renderButton(btn))}
-                  </div>
-                </motion.div>
-                <div className={`hidden lg:block h-[500px] ${layout === 'split-reversed' ? 'lg:order-1' : ''}`}>
-                  {renderMedia(section.media || [], section.animationStyle)}
-                </div>
+              {/* Stats Block */}
+              <div className="mt-20 pt-20 border-t border-white/5 grid grid-cols-2 md:grid-cols-4 gap-12 w-full">
+                 {[
+                   { val: '2021', label: 'OPERATIONAL_SINCE' },
+                   { val: '1500+', label: 'INTELLIGENCE_NODES' },
+                   { val: '0.86', label: 'PRECISION_METRIC' },
+                   { val: 'FREE', label: 'ACCESS_PROTOCOL' }
+                 ].map((stat, i) => (
+                   <div key={i} className="text-center group">
+                      <div className="text-4xl md:text-6xl font-display font-black text-white mb-2 tabular-nums group-hover:text-accent transition-colors italic tracking-tighter">{stat.val}</div>
+                      <div className="text-[10px] font-black text-gray-500 uppercase tracking-[0.4em] italic">{stat.label}</div>
+                   </div>
+                 ))}
               </div>
             </div>
           </section>
         );
 
       case 'stats':
-        return (
-          <section key={section.id} className="py-24 bg-primary relative overflow-hidden border-y border-white/5">
-            <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-20"></div>
-            <div className="max-w-7xl mx-auto px-4 relative z-10">
-               <div className="grid grid-cols-2 md:grid-cols-4 gap-8 md:gap-12">
-                  {(section.description || "2000+ Students | 10+ Expert Mentors | 45% Win-Rate (1:2 RR)").split(/[|;]/).map((stat, i) => {
-                    const parts = stat.trim().split(/\s+/);
-                    const val = parts[0];
-                    const label = parts.slice(1).join(' ');
-                    return (
-                      <motion.div 
-                        key={i} 
-                        initial={{ opacity: 0, y: 20 }}
-                        whileInView={{ opacity: 1, y: 0 }}
-                        viewport={{ once: true }}
-                        transition={{ delay: i * 0.1 }}
-                        className="text-center"
-                      >
-                        <div className="text-4xl md:text-7xl font-display font-black text-accent mb-2 tabular-nums">{val}</div>
-                        <div className="text-[10px] md:text-xs font-black text-white/40 uppercase tracking-[0.3em]">{label || ''}</div>
-                      </motion.div>
-                    );
-                  })}
-               </div>
-            </div>
-          </section>
-        );
+        return null; // Stats are integrated into the hero now
 
       case 'features':
         return (
-          <section key={section.id} className="py-32 bg-white relative">
+          <section key={section.id} className="py-32 bg-primary relative overflow-hidden">
+            <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-accent/20 to-transparent"></div>
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                <div className="text-center mb-24 max-w-3xl mx-auto">
-                  <span className="inline-block px-4 py-1.5 rounded-full bg-accent text-primary text-[10px] font-black uppercase tracking-widest mb-6">Why Tradepool?</span>
-                  <h2 className="text-4xl md:text-6xl font-display font-black text-primary mb-6">{section.title}</h2>
-                  <p className="text-gray-500 text-lg leading-relaxed">{section.description}</p>
+                  <span className="inline-block px-4 py-1.5 rounded-full border border-white/10 bg-white/5 text-accent text-[10px] font-black uppercase tracking-widest mb-6">Expert Methodology</span>
+                  <h2 className="text-5xl md:text-8xl font-display font-black text-white mb-8">{section.title}</h2>
+                  <p className="text-gray-400 text-lg leading-relaxed font-body">{section.description}</p>
                </div>
                
                <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                  {section.media && section.media.length > 0 ? (
-                    section.media.map((m, i) => (
-                      <motion.div 
-                        key={m.id} 
-                        initial={{ opacity: 0, y: 30 }}
-                        whileInView={{ opacity: 1, y: 0 }}
-                        viewport={{ once: true }}
-                        transition={{ delay: i * 0.1 }}
-                        className="group p-10 rounded-[2.5rem] bg-gray-50 border border-gray-100 hover:border-accent hover:shadow-2xl hover:shadow-accent/10 transition-all duration-500"
-                      >
-                        <div className="w-16 h-16 bg-white rounded-2xl shadow-sm flex items-center justify-center mb-8 group-hover:scale-110 transition-transform duration-500 border border-gray-50">
-                           {m.type === 'image' ? (
-                             <img src={transformMediaUrl(m.url, 'image')} alt="" className="w-8 h-8 object-contain" referrerPolicy="no-referrer" />
-                           ) : (
-                             <PlayCircle className="w-8 h-8 text-accent" />
-                           )}
-                        </div>
-                        <h4 className="font-display font-black text-2xl text-primary mb-4">Feature {i + 1}</h4>
-                        <p className="text-gray-500 leading-relaxed text-sm">Experience the power of institutional grade trading strategies with our expert mentors.</p>
-                      </motion.div>
-                    ))
-                  ) : (
-                    [
-                      { icon: PlayCircle, title: "Live Sessions", desc: "Interact with mentors real-time and clarify your doubts instantly." },
-                      { icon: Users, title: "2000+ Community", desc: "Join our fast-growing community of enthusiast traders worldwide." },
-                      { icon: Trophy, title: "Elite Strategies", desc: "Master the secrets of institutional-grade trading and wealth creation." }
-                    ].map((item, i) => (
-                      <motion.div 
-                        key={i} 
-                        initial={{ opacity: 0, y: 30 }}
-                        whileInView={{ opacity: 1, y: 0 }}
-                        viewport={{ once: true }}
-                        transition={{ delay: i * 0.1 }}
-                        className="group p-10 rounded-[2.5rem] bg-gray-50 border border-gray-100 hover:border-accent hover:shadow-2xl hover:shadow-accent/10 transition-all duration-500"
-                      >
-                        <div className="w-16 h-16 bg-white rounded-2xl shadow-sm flex items-center justify-center mb-8 group-hover:scale-110 transition-transform duration-500 border border-gray-50">
-                          <item.icon className="w-8 h-8 text-accent" />
-                        </div>
-                        <h4 className="font-display font-black text-2xl text-primary mb-4 uppercase tracking-tight">{item.title}</h4>
-                        <p className="text-gray-500 leading-relaxed text-sm font-medium">{item.desc}</p>
-                      </motion.div>
-                    ))
-                  )}
+                  {[
+                    { icon: ShieldCheck, title: "Risk Mitigation", desc: "Institutional grade risk management frameworks that preserve your capital." },
+                    { icon: Trophy, title: "Edge Discovery", desc: "Uncover unique market inefficiencies and build a mathematical edge." },
+                    { icon: Radio, title: "Real-time Flow", desc: "Navigate live sessions with expert mentors as events unfold." }
+                  ].map((item, i) => (
+                    <motion.div 
+                      key={i} 
+                      initial={{ opacity: 0, y: 30 }}
+                      whileInView={{ opacity: 1, y: 0 }}
+                      viewport={{ once: true }}
+                      transition={{ delay: i * 0.1 }}
+                      className="group p-12 premium-card hover:border-accent/40 transition-all duration-500 hover:bg-black"
+                    >
+                      <div className="w-16 h-16 bg-white/5 rounded-2xl flex items-center justify-center mb-10 group-hover:bg-accent transition-all duration-500">
+                        <item.icon className="w-8 h-8 text-accent group-hover:text-primary transition-colors" />
+                      </div>
+                      <h4 className="font-display font-black text-3xl text-white mb-6 uppercase italic tracking-tighter">{item.title}</h4>
+                      <p className="text-gray-400 leading-relaxed font-body text-sm">{item.desc}</p>
+                    </motion.div>
+                  ))}
                </div>
             </div>
           </section>
@@ -328,15 +288,15 @@ export default function Home() {
 
       case 'courses':
         return (
-          <section key={section.id} className="py-24 bg-gray-50">
+          <section key={section.id} className="py-32 bg-primary relative">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-               <div className="flex flex-col md:flex-row justify-between items-center md:items-end mb-16 text-center md:text-left gap-8">
+               <div className="flex flex-col md:flex-row justify-between items-center md:items-end mb-20 text-center md:text-left gap-8">
                   <div>
-                     <h2 className="text-4xl md:text-5xl font-display font-black text-primary mb-4">{section.title}</h2>
-                     <p className="text-gray-500 font-medium">{section.subtitle}</p>
+                     <span className="text-[10px] font-black text-accent uppercase tracking-[0.4em] mb-4 block">Programs</span>
+                     <h2 className="text-5xl md:text-7xl font-display font-black text-white leading-none">{section.title}</h2>
                   </div>
-                  <Link to="/courses" className="px-8 py-3 rounded-full bg-primary text-white font-bold hover:bg-accent hover:text-primary transition-all flex items-center shadow-xl">
-                     EXPLORE ALL <ArrowRight className="ml-2 w-4 h-4" />
+                  <Link to="/courses" className="px-10 py-4 border border-white/20 text-white text-[11px] font-black uppercase tracking-[0.2em] hover:bg-white hover:text-primary transition-all">
+                     View All Tracks
                   </Link>
                </div>
                <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
@@ -349,20 +309,21 @@ export default function Home() {
       case 'testimonials':
         return (
           <section key={section.id} className="py-32 bg-primary text-white overflow-hidden relative">
-            <div className="absolute top-0 right-0 w-1/3 h-full bg-accent/5 blur-[120px] rounded-full"></div>
+            <div className="absolute inset-0 bg-premium-grid opacity-10"></div>
             <div className="max-w-7xl mx-auto px-4 relative z-10">
-               <div className="text-center mb-20">
-                  <span className="inline-block px-4 py-1.5 rounded-full bg-accent text-primary text-[10px] font-black uppercase tracking-widest mb-6 italic">Student Success</span>
-                  <h2 className="text-4xl md:text-7xl font-display font-black leading-tight max-w-4xl mx-auto">{section.title}</h2>
+               <div className="text-center mb-24">
+                  <span className="text-[10px] font-black text-accent uppercase tracking-[0.4em] mb-4 block">Student Stories</span>
+                  <h2 className="text-5xl md:text-8xl font-display font-black leading-tight max-w-4xl mx-auto italic">{section.title}</h2>
                </div>
                <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
                   {testimonials.map((t, i) => (
                     <motion.div
                       key={t.id}
-                      initial={{ opacity: 0, scale: 0.9 }}
-                      whileInView={{ opacity: 1, scale: 1 }}
+                      initial={{ opacity: 0, y: 30 }}
+                      whileInView={{ opacity: 1, y: 0 }}
                       viewport={{ once: true }}
                       transition={{ delay: i * 0.1 }}
+                      className="h-full"
                     >
                       <TestimonialCard testimonial={t} />
                     </motion.div>
@@ -373,51 +334,58 @@ export default function Home() {
         );
 
       case 'cta':
-        const ctaBg = section.media && section.media.length > 0 ? transformMediaUrl(section.media[0].url, 'image') : null;
+        const ctaLayout = section.layout || 'centered';
         return (
-          <section key={section.id} className="py-24 px-4 overflow-hidden">
-             <div className="max-w-7xl mx-auto">
-                <div className="relative p-12 md:p-24 rounded-[4rem] text-center overflow-hidden bg-primary shadow-2xl">
-                   {ctaBg && <img src={ctaBg} className="absolute inset-0 w-full h-full object-cover opacity-30 mix-blend-overlay" alt="" referrerPolicy="no-referrer" />}
-                   <div className="absolute inset-0 bg-gradient-to-br from-primary via-primary/80 to-accent/10"></div>
+          <section key={section.id} className="py-24 px-4 overflow-hidden relative">
+             <div className="absolute inset-0 bg-accent/5 blur-[120px] rounded-full pointer-events-none"></div>
+             <div className="max-w-7xl mx-auto relative z-10">
+                <div className={`relative p-12 md:p-24 rounded-[4rem] overflow-hidden border border-white/10 bg-black shadow-2xl flex flex-col ${
+                  ctaLayout === 'side-by-side' ? 'lg:flex-row items-center gap-16 text-left' :
+                  ctaLayout === 'split-reversed' ? 'lg:flex-row-reverse items-center gap-16 text-left' :
+                  'text-center'
+                }`}>
+                   {ctaLayout === 'fullscreen-bg' && section.media && section.media.length > 0 && (
+                     <div className="absolute inset-0 z-0">
+                       <img src={transformMediaUrl(section.media[0].url, 'image')} className="w-full h-full object-cover opacity-30" alt="" referrerPolicy="no-referrer" />
+                       <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent"></div>
+                     </div>
+                   )}
                    
-                   <div className="relative z-10">
-                      <motion.div
-                        initial={{ opacity: 0, scale: 0.9 }}
-                        whileInView={{ opacity: 1, scale: 1 }}
-                        viewport={{ once: true }}
-                        transition={{ duration: 0.6 }}
-                      >
-                        <h2 className="text-4xl md:text-7xl font-display font-black text-white mb-8 leading-none">{section.title}</h2>
-                        <p className="text-white/60 font-medium mb-12 max-w-2xl mx-auto text-lg">{section.description}</p>
-                        <div className="flex flex-wrap justify-center gap-6">
-                            {section.buttons?.map(btn => {
-                              const isExternal = btn.link.startsWith('http') || btn.link.includes('t.me') || btn.link.includes('wa.me');
-                              let link = btn.link;
-                              if ((link.includes('t.me') || link.includes('wa.me')) && !link.startsWith('http')) {
-                                link = `https://${link}`;
-                              }
+                   <motion.div
+                     initial={{ opacity: 0, y: 20 }}
+                     whileInView={{ opacity: 1, y: 0 }}
+                     viewport={{ once: true }}
+                     className={`relative z-10 ${ctaLayout === 'side-by-side' || ctaLayout === 'split-reversed' ? 'lg:w-1/2' : 'w-full'}`}
+                   >
+                     <span className="text-[10px] font-black text-accent uppercase tracking-[0.5em] mb-8 block italic">Operational Pulse Check</span>
+                     <h2 className="text-4xl md:text-7xl font-display font-black text-white mb-8 leading-[0.9] italic uppercase tracking-tighter">{section.title}</h2>
+                     <p className={`text-gray-400 font-body mb-12 text-lg md:text-xl leading-relaxed ${ctaLayout === 'centered' || ctaLayout === 'fullscreen-bg' ? 'max-w-2xl mx-auto' : ''}`}>{section.description}</p>
+                     <div className={`flex flex-wrap gap-6 ${ctaLayout === 'centered' || ctaLayout === 'fullscreen-bg' ? 'justify-center' : 'justify-start'}`}>
+                         {section.buttons?.map(btn => {
+                           const isExternal = btn.link.startsWith('http') || btn.link.includes('t.me') || btn.link.includes('wa.me');
+                           const btnClass = `px-10 py-5 rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:scale-105 active:scale-95 transition-all shadow-2xl inline-flex items-center italic ${
+                             btn.variant === 'primary' ? 'bg-accent text-primary shadow-accent/20 hover:bg-white' : 'bg-white/5 border border-white/20 text-white hover:bg-white hover:text-primary'
+                           }`;
 
-                              const btnClass = `px-10 py-5 rounded-2xl font-black uppercase tracking-widest hover:scale-105 transition-all shadow-xl inline-block ${
-                                btn.variant === 'primary' ? 'bg-accent text-primary shadow-accent/20' : 'bg-white text-primary hover:bg-gray-100'
-                              }`;
+                           if (isExternal) return (
+                             <a key={btn.id} href={btn.link} target="_blank" rel="noopener noreferrer" className={btnClass}>
+                               {btn.label} <ArrowRight className="ml-3 w-4 h-4" />
+                             </a>
+                           );
+                           return (
+                             <Link key={btn.id} to={btn.link} className={btnClass}>
+                               {btn.label} <ArrowRight className="ml-3 w-4 h-4" />
+                             </Link>
+                           );
+                         })}
+                     </div>
+                   </motion.div>
 
-                              if (isExternal) {
-                                return (
-                                  <a key={btn.id} href={link} target="_blank" rel="noopener noreferrer" className={btnClass}>
-                                    {btn.label}
-                                  </a>
-                                );
-                              }
-                              return (
-                                <Link key={btn.id} to={link} className={btnClass}>
-                                  {btn.label}
-                                </Link>
-                              );
-                            })}
-                        </div>
-                      </motion.div>
-                   </div>
+                   {(ctaLayout === 'side-by-side' || ctaLayout === 'split-reversed') && section.media && section.media.length > 0 && (
+                     <div className="lg:w-1/2 w-full aspect-video rounded-3xl overflow-hidden shadow-2xl border border-white/10 relative z-10">
+                        {renderMedia(section.media, section.animationStyle)}
+                     </div>
+                   )}
                 </div>
              </div>
           </section>
@@ -450,6 +418,22 @@ export default function Home() {
         return null;
     }
   };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-primary">
+        <div className="h-20 bg-white/5 animate-pulse mb-24"></div>
+        <div className="max-w-7xl mx-auto px-4 space-y-16">
+          <div className="h-[600px] bg-white/5 rounded-[3rem] animate-pulse"></div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+            <div className="h-80 bg-white/5 rounded-3xl animate-pulse"></div>
+            <div className="h-80 bg-white/5 rounded-3xl animate-pulse"></div>
+            <div className="h-80 bg-white/5 rounded-3xl animate-pulse"></div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="overflow-hidden">
@@ -502,7 +486,7 @@ export default function Home() {
   );
 }
 
-function MediaSlider({ media, style, transformUrl }: { media: LandingMedia[], style: string, transformUrl: (url: string, type: 'image' | 'video') => string }) {
+function MediaSlider({ media, style, transformUrl }: { media: LandingMedia[], style: string, transformUrl: (url: string, type: 'image' | 'video' | 'youtube') => string }) {
   const [index, setIndex] = useState(0);
 
   useEffect(() => {
@@ -550,14 +534,14 @@ function AdBanner({ ad }: { ad: Advertisement, key?: string | number }) {
        href={ad.redirectLink} 
        target="_blank" 
        rel="noopener noreferrer"
-       className="block w-full bg-gray-100 overflow-hidden relative group h-24 sm:h-32"
+       className="block w-full bg-black border-y border-white/5 overflow-hidden relative group h-24 sm:h-32"
      >
         {ad.type === 'banner' ? (
-          <img src={ad.url} className="w-full h-full object-cover group-hover:scale-105 transition-transform" referrerPolicy="no-referrer" alt="Advertisement" />
+          <img src={ad.url} className="w-full h-full object-cover group-hover:scale-105 transition-transform opacity-50 group-hover:opacity-100" referrerPolicy="no-referrer" alt="Advertisement" />
         ) : (
           <video src={ad.url} autoPlay loop muted className="w-full h-full object-cover" />
         )}
-        <div className="absolute top-2 right-2 px-2 py-0.5 bg-black/50 text-white text-[8px] font-black uppercase tracking-widest rounded sm:opacity-0 group-hover:opacity-100 transition-opacity">Ad</div>
+        <div className="absolute top-4 right-4 px-3 py-1 bg-accent text-primary text-[8px] font-black uppercase tracking-[0.2em] rounded sm:opacity-0 group-hover:opacity-100 transition-all">Sponsored</div>
      </a>
    );
 }

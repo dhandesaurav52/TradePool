@@ -8,29 +8,29 @@ interface TestimonialCardProps {
 
 export default function TestimonialCard({ testimonial }: TestimonialCardProps) {
   return (
-    <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 relative group hover:border-accent/30 transition-all">
-      <Quote className="absolute top-6 right-8 w-8 h-8 text-accent/10 transition-colors group-hover:text-accent/20" />
+    <div className="premium-card p-10 relative group hover:border-accent/40 transition-all h-full flex flex-col">
+      <Quote className="absolute top-8 right-10 w-12 h-12 text-white/5 transition-colors group-hover:text-accent/10" />
       
-      <div className="flex mb-4">
+      <div className="flex mb-8">
         {[...Array(5)].map((_, i) => (
           <Star
             key={i}
-            className={`w-4 h-4 ${i < testimonial.rating ? 'fill-accent text-accent' : 'text-gray-200'}`}
+            className={`w-4 h-4 ${i < testimonial.rating ? 'fill-accent text-accent' : 'text-white/10'}`}
           />
         ))}
       </div>
       
-      <p className="text-gray-600 italic mb-6 leading-relaxed relative z-10">
+      <p className="text-gray-300 italic mb-10 leading-relaxed relative z-10 text-lg font-body flex-grow">
         "{testimonial.review}"
       </p>
       
-      <div className="flex items-center mt-auto">
-        <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-sm">
+      <div className="flex items-center mt-auto border-t border-white/5 pt-8">
+        <div className="w-12 h-12 rounded-full bg-accent flex items-center justify-center text-primary font-black text-lg italic">
           {testimonial.name.charAt(0)}
         </div>
-        <div className="ml-3">
-          <h4 className="font-bold text-primary text-sm">{testimonial.name}</h4>
-          <p className="text-xs text-gray-400">{testimonial.location}</p>
+        <div className="ml-4">
+          <h4 className="font-display font-black text-white text-lg uppercase italic tracking-tight">{testimonial.name}</h4>
+          <p className="text-[10px] text-gray-500 font-bold uppercase tracking-[0.2em] mt-1">{testimonial.location}</p>
         </div>
       </div>
     </div>

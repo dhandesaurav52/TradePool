@@ -82,5 +82,11 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isAdmin();
     }
+
+    // Job Openings
+    match /jobOpenings/{jobId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
   }
 }

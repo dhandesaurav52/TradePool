@@ -21,6 +21,15 @@ export default function Navbar() {
 
   const isActive = (path: string) => location.pathname === path;
 
+  const marketData = [
+    { pair: "BTC/USD", price: "64,280", change: "+1.93%", up: true },
+    { pair: "GBP/USD", price: "1.2654", change: "+0.08%", up: true },
+    { pair: "DXY", price: "104.38", change: "-0.21%", up: false },
+    { pair: "ETH/USD", price: "3,140", change: "+2.15%", up: true },
+    { pair: "XAU/USD", price: "2,318.40", change: "+0.64%", up: true },
+    { pair: "EUR/USD", price: "1.0847", change: "-0.12%", up: false },
+  ];
+
   useEffect(() => {
     const checkLive = async () => {
       try {
@@ -32,32 +41,48 @@ export default function Navbar() {
       }
     };
     checkLive();
-    
-    // Periodically check
-    const interval = setInterval(checkLive, 10000); // 10 seconds is enough for settings
+    const interval = setInterval(checkLive, 10000);
     return () => clearInterval(interval);
   }, []);
 
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 bg-primary text-white border-b border-white/10">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
-          <div className="flex items-center space-x-4">
-            <Link to="/" className="flex items-center space-x-2 group">
-              <div className="relative w-10 h-10 flex items-center justify-center">
-                <img 
-                  src={LOGO_URL} 
-                  className="w-full h-full object-contain group-hover:scale-110 transition-transform" 
-                  alt=""
-                  onError={(e) => (e.currentTarget.style.display = 'none')}
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-              <span className="text-xl md:text-2xl font-display font-black tracking-tighter leading-none flex items-baseline">
-                <span className="text-white">TRADE</span><span className="text-whatsapp">POOL</span>
-                <span className="text-[10px] text-accent ml-1.5 hidden lg:inline-block uppercase tracking-[0.2em] font-black">ACADEMY</span>
+    <nav className="fixed top-0 left-0 right-0 z-50 flex flex-col">
+      {/* Ticker Tape */}
+      <div className="bg-black/90 border-b border-white/5 py-2 overflow-hidden backdrop-blur-md">
+        <div className="flex animate-ticker whitespace-nowrap">
+          {[...marketData, ...marketData].map((item, i) => (
+            <div key={i} className="flex items-center space-x-4 px-8 border-r border-white/5">
+              <span className="text-[10px] font-black text-gray-500 uppercase tracking-widest">{item.pair}</span>
+              <span className="text-[10px] font-bold text-white">{item.price}</span>
+              <span className={`text-[10px] font-black ${item.up ? 'text-green-500' : 'text-red-500'}`}>
+                {item.change}
               </span>
-            </Link>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="bg-primary/80 backdrop-blur-xl border-b border-white/5">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-20">
+            <div className="flex items-center space-x-6">
+              <Link to="/" className="flex items-center space-x-3 group">
+                <div className="relative w-16 h-16 flex items-center justify-center">
+                  <img 
+                    src={LOGO_URL} 
+                    className="w-full h-full object-contain group-hover:scale-110 transition-transform" 
+                    alt=""
+                    onError={(e) => (e.currentTarget.style.display = 'none')}
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-2xl md:text-3xl font-display font-black tracking-tighter leading-none">
+                    <span className="text-white">TRADE</span><span className="text-accent">POOL</span>
+                  </span>
+                  <span className="text-[8px] text-gray-500 uppercase tracking-[0.4em] font-black leading-none mt-1">ACADEMY</span>
+                </div>
+              </Link>
 
             {liveSession?.active && (
               <a 
@@ -73,13 +98,13 @@ export default function Navbar() {
           </div>
 
           {/* Desktop Links */}
-          <div className="hidden md:flex items-center space-x-8">
+          <div className="hidden md:flex items-center space-x-10">
             {NAV_LINKS.map((link) => (
               <Link
                 key={link.name}
                 to={link.path}
-                className={`text-sm font-medium transition-colors hover:text-accent ${
-                  isActive(link.path) ? 'text-accent' : 'text-gray-300'
+                className={`text-[10px] font-black uppercase tracking-[0.2em] transition-all hover:text-accent ${
+                  isActive(link.path) ? 'text-accent' : 'text-white/60'
                 }`}
               >
                 {link.name}
@@ -87,9 +112,9 @@ export default function Navbar() {
             ))}
             <Link
               to="/courses"
-              className="bg-accent text-primary px-5 py-2 rounded-full text-sm font-bold hover:bg-accent/90 transition-all transform hover:scale-105"
+              className="bg-accent text-primary px-8 py-3 rounded-md text-[10px] font-black uppercase tracking-widest hover:bg-white hover:text-primary transition-all shadow-[0_0_20px_rgba(234,179,8,0.2)]"
             >
-              Enroll Now
+              Join Free
             </Link>
           </div>
 
@@ -104,6 +129,7 @@ export default function Navbar() {
           </div>
         </div>
       </div>
+    </div>
 
       {/* Mobile Menu */}
       <AnimatePresence>

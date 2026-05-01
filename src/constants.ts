@@ -12,8 +12,16 @@ export const STORAGE_KEYS = {
   LIVE_SESSION: "liveSession",
   LANDING_SECTIONS: "landingSections",
   ADS: "ads",
-  ABOUT_SECTIONS: "aboutSections"
+  ABOUT_SECTIONS: "aboutSections",
+  JOB_OPENINGS: "jobOpenings"
 };
+
+export const SEED_JOB_OPENINGS = [
+  { id: "jo1", title: "Trading Mentor", department: "Education", type: "Freelance / Remote", description: "Looking for an experienced technical trader to mentor students.", status: 'open', postedAt: new Date().toISOString() },
+  { id: "jo2", title: "Market Research Analyst", department: "Alpha Team", type: "Full-Time / Remote", description: "Analyze global markets and produce daily reports.", status: 'open', postedAt: new Date().toISOString() },
+  { id: "jo3", title: "Growth Marketing Lead", department: "Growth", type: "Full-Time / Hybrid", description: "Scale our community and reach new traders.", status: 'open', postedAt: new Date().toISOString() },
+  { id: "jo4", title: "Customer Success Hero", department: "Support", type: "Full-Time / Remote", description: "Help students navigate the platform and their journey.", status: 'open', postedAt: new Date().toISOString() }
+];
 
 export const SEED_ABOUT_SECTIONS = [
   {

@@ -14,6 +14,8 @@ export interface Course {
   price: string;
   thumbnail?: string;
   lessons?: Lesson[];
+  gallery?: LandingMedia[];
+  additionalVideos?: LandingMedia[];
 }
 
 export interface Testimonial {
@@ -31,6 +33,8 @@ export interface Enquiry {
   phone: string;
   message: string;
   date: string;
+  status?: 'new' | 'contacted' | 'resolved';
+  adminNote?: string;
 }
 
 export interface Advertisement {
@@ -41,6 +45,16 @@ export interface Advertisement {
   placement: 'top' | 'middle' | 'bottom' | 'between-sections'; // Position control
   isVisible: boolean;
   order: number;
+}
+
+export interface JobOpening {
+  id: string;
+  title: string;
+  department: string;
+  type: string;
+  description: string;
+  status: 'open' | 'closed';
+  postedAt: string;
 }
 
 export type AnimationStyle = 'slider' | 'fade' | 'auto-scroll' | 'manual';
@@ -55,7 +69,7 @@ export interface LandingPageButton {
 
 export interface LandingMedia {
   id: string;
-  type: 'image' | 'video';
+  type: 'image' | 'video' | 'youtube';
   url: string;
 }
 

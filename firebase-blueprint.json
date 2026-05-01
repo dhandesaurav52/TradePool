@@ -23,6 +23,14 @@
               "content": { "type": "string" }
             }
           }
+        },
+        "gallery": {
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "additionalVideos": {
+          "type": "array",
+          "items": { "type": "object" }
         }
       },
       "required": ["id", "title", "description", "duration", "level", "price"]
@@ -50,7 +58,9 @@
         "email": { "type": "string" },
         "phone": { "type": "string" },
         "message": { "type": "string" },
-        "date": { "type": "string", "format": "date-time" }
+        "date": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["new", "contacted", "resolved"] },
+        "adminNote": { "type": "string" }
       },
       "required": ["id", "name", "email", "phone", "message", "date"]
     },
@@ -96,6 +106,21 @@
          "link": { "type": "string" },
          "title": { "type": "string" }
        }
+    },
+    "JobOpening": {
+      "title": "Job Opening",
+      "description": "Careers page job postings",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "department": { "type": "string" },
+        "type": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "postedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "department", "type", "description", "status"]
     }
   },
   "firestore": {
@@ -126,6 +151,10 @@
     "/settings/liveSession": {
       "schema": "LiveSession",
       "description": "Global live session settings"
+    },
+    "/jobOpenings/{jobId}": {
+      "schema": "JobOpening",
+      "description": "Collection of job openings"
     }
   }
 }

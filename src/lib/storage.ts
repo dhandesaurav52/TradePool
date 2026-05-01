@@ -7,23 +7,44 @@ import {
   query, 
   orderBy, 
   getDoc,
-  writeBatch
+  writeBatch,
+  enableIndexedDbPersistence
 } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType } from './firebase';
-import { STORAGE_KEYS, SEED_COURSES, SEED_TESTIMONIALS, SEED_LANDING_SECTIONS, SEED_ADS, SEED_ABOUT_SECTIONS } from '../constants';
+import { STORAGE_KEYS, SEED_COURSES, SEED_TESTIMONIALS, SEED_LANDING_SECTIONS, SEED_ADS, SEED_ABOUT_SECTIONS, SEED_JOB_OPENINGS } from '../constants';
 
 const KEY_MAP: Record<string, string> = {};
+const CACHE: Record<string, any> = {};
+
+// Enable offline persistence for better offline/slow network performance
+try {
+  enableIndexedDbPersistence(db).catch((err) => {
+    if (err.code === 'failed-precondition') {
+      console.warn('Multiple tabs open, persistence can only be enabled in one tab at a time.');
+    } else if (err.code === 'unimplemented') {
+      console.warn('The current browser doesn\'t support all of the features required to enable persistence');
+    }
+  });
+} catch (e) {
+  console.warn('Persistence already enabled or failed');
+}
 
 export const storage = {
-  get: async <T>(key: string): Promise<T[]> => {
+  get: async <T>(key: string, forceRefresh = false): Promise<T[]> => {
+    if (CACHE[key] && !forceRefresh) {
+      return CACHE[key];
+    }
+
     const colName = key;
     try {
       const q = query(collection(db, colName));
       const snapshot = await getDocs(q);
-      return snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as T));
+      const data = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as T));
+      CACHE[key] = data;
+      return data;
     } catch (error) {
       handleFirestoreError(error, OperationType.LIST, colName);
-      return [];
+      return CACHE[key] || [];
     }
   },
 
@@ -37,6 +58,7 @@ export const storage = {
         batch.set(docRef, item);
       }
       await batch.commit();
+      CACHE[key] = value;
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, colName);
     }
@@ -47,6 +69,8 @@ export const storage = {
     const colName = key;
     try {
       await setDoc(doc(db, colName, id), data);
+      // Invalidate cache
+      delete CACHE[key];
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `${colName}/${id}`);
     }
@@ -56,24 +80,34 @@ export const storage = {
     const colName = key;
     try {
       await deleteDoc(doc(db, colName, id));
+      // Invalidate cache
+      delete CACHE[key];
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `${colName}/${id}`);
     }
   },
 
-  getSettings: async (key: string) => {
+  getSettings: async (key: string, forceRefresh = false) => {
+    const cacheKey = `settings_${key}`;
+    if (CACHE[cacheKey] && !forceRefresh) {
+      return CACHE[cacheKey];
+    }
+
     try {
       const docSnap = await getDoc(doc(db, 'settings', key));
-      return docSnap.exists() ? docSnap.data() : null;
+      const data = docSnap.exists() ? docSnap.data() : null;
+      CACHE[cacheKey] = data;
+      return data;
     } catch (error) {
       handleFirestoreError(error, OperationType.GET, `settings/${key}`);
-      return null;
+      return CACHE[cacheKey] || null;
     }
   },
 
   saveSettings: async (key: string, data: any) => {
     try {
       await setDoc(doc(db, 'settings', key), data);
+      CACHE[`settings_${key}`] = data;
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `settings/${key}`);
     }
@@ -136,6 +170,11 @@ export const storage = {
               const ads = await storage.get(STORAGE_KEYS.ADS);
               if (ads.length === 0) {
                 for (const a of SEED_ADS) await storage.saveItem(STORAGE_KEYS.ADS, a.id, a);
+              }
+
+              const jobs = await storage.get(STORAGE_KEYS.JOB_OPENINGS);
+              if (jobs.length === 0) {
+                for (const j of SEED_JOB_OPENINGS) await storage.saveItem(STORAGE_KEYS.JOB_OPENINGS, j.id, j);
               }
 
               console.log("Seeding complete.");
