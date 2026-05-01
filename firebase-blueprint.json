@@ -119,6 +119,10 @@
       "schema": "Advertisement",
       "description": "Home page advertisements"
     },
+    "/aboutSections/{sectionId}": {
+      "schema": "LandingPageSection",
+      "description": "Dynamic about page sections"
+    },
     "/settings/liveSession": {
       "schema": "LiveSession",
       "description": "Global live session settings"

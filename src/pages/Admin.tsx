@@ -33,11 +33,18 @@ export default function Admin() {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setUser(user);
       if (user) {
-        // Simple admin check: either our specific hardcoded email or check the admins collection
-        const adminDoc = await getDoc(doc(db, 'admins', user.uid));
-        const isHardcodedAdmin = user.email === 'dhandesaurav37@gmail.com';
+        let isDbAdmin = false;
+        try {
+          // Simple admin check: either our specific hardcoded email or check the admins collection
+          const adminDoc = await getDoc(doc(db, 'admins', user.uid));
+          isDbAdmin = adminDoc.exists();
+        } catch (e) {
+          console.error("Admin check failed", e);
+        }
+
+        const isHardcodedAdmin = user.email?.trim().toLowerCase() === 'dhandesaurav37@gmail.com';
         
-        if (adminDoc.exists() || isHardcodedAdmin) {
+        if (isDbAdmin || isHardcodedAdmin) {
           setIsAdminUser(true);
           await refreshData();
         } else {

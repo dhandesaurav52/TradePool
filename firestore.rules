@@ -33,7 +33,7 @@ service cloud.firestore {
     // Admins collection
     match /admins/{uid} {
       allow read: if isSignedIn() && request.auth.uid == uid;
-      allow write: if false; // Only manageable via Firebase Console or special script
+      allow write: if isAdmin() && request.auth.uid == uid;
     }
 
     // Courses
@@ -65,6 +65,13 @@ service cloud.firestore {
 
     // Ads
     match /ads/{adId} {
+      allow read: if true;
+      allow create: if isSignedIn();
+      allow update, delete: if isAdmin();
+    }
+
+    // About Sections
+    match /aboutSections/{sectionId} {
       allow read: if true;
       allow create: if isSignedIn();
       allow update, delete: if isAdmin();

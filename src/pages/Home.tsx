@@ -244,7 +244,7 @@ export default function Home() {
             <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-20"></div>
             <div className="max-w-7xl mx-auto px-4 relative z-10">
                <div className="grid grid-cols-2 md:grid-cols-4 gap-8 md:gap-12">
-                  {(section.description || "2000+ Students | 10+ Mentors | 45% Win-Rate | 1:2 RR-Ratio").split(/[|;]/).map((stat, i) => {
+                  {(section.description || "2000+ Students | 10+ Expert Mentors | 45% Win-Rate (1:2 RR)").split(/[|;]/).map((stat, i) => {
                     const parts = stat.trim().split(/\s+/);
                     const val = parts[0];
                     const label = parts.slice(1).join(' ');
