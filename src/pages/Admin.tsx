@@ -960,7 +960,7 @@ export default function Admin() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              onClick={() => setShowModal(false)}
+              onClick={() => window.history.back()}
               className="absolute inset-0 bg-black/95 backdrop-blur-2xl"
             ></motion.div>
             
@@ -971,7 +971,7 @@ export default function Admin() {
               className="relative w-full max-w-4xl bg-[#0a0a0a] border border-white/10 rounded-[3rem] p-12 md:p-20 shadow-[0_0_100px_rgba(0,0,0,1)] overflow-y-auto max-h-[95vh] premium-scroll"
             >
               <button 
-                onClick={() => setShowModal(false)} 
+                onClick={() => window.history.back()} 
                 className="absolute top-10 right-10 p-4 text-white/20 hover:text-accent hover:bg-white/5 rounded-2xl transition-all"
               >
                 <X className="w-8 h-8" />
@@ -1630,7 +1630,7 @@ function CourseForm({ initialData, onSave, isSaving }: { initialData: any, onSav
           <div className="flex space-x-6 w-full md:w-auto">
             <button
               type="button"
-              onClick={onCancel}
+              onClick={() => window.history.back()}
               className="flex-1 md:flex-none border border-white/10 px-12 py-5 rounded-[2rem] text-[10px] font-black uppercase tracking-[0.3em] text-white/40 hover:text-white hover:bg-white/5 transition-all italic hover:border-white/30"
             >
               Abort Mission
