@@ -1,34 +1,63 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Menu, X, BookOpen, MessageSquare, Info, Phone, Radio, ChevronRight } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import { Menu, X, BookOpen, MessageSquare, Info, Phone, Radio, ChevronRight, User as UserIcon, LogOut, Settings, Moon, Sun } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import Disclaimer from './Disclaimer';
 import { storage } from '../lib/storage';
 import { STORAGE_KEYS, LOGO_URL } from '../constants';
+import { useMarketData } from '../hooks/useMarketData';
+import { useAuth } from '../lib/AuthContext';
 
 const NAV_LINKS = [
-  { name: 'Home', path: '/', icon: null },
   { name: 'Courses', path: '/courses', icon: BookOpen },
   { name: 'About', path: '/about', icon: Info },
-  { name: 'Blog', path: '/blog', icon: MessageSquare },
   { name: 'Contact', path: '/contact', icon: Phone },
 ];
 
 export default function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
   const [liveSession, setLiveSession] = useState<{ active: boolean; link: string; title: string } | null>(null);
+  const { user, isAdmin, login, logout } = useAuth();
   const location = useLocation();
+  const marketData = useMarketData();
+  const [showUserMenu, setShowUserMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setShowUserMenu(false);
+      }
+    }
+    if (showUserMenu) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [showUserMenu]);
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    return (localStorage.getItem('theme') as 'dark' | 'light') || 'dark';
+  });
+
+  const toggleTheme = () => {
+    const newTheme = theme === 'dark' ? 'light' : 'dark';
+    setTheme(newTheme);
+    localStorage.setItem('theme', newTheme);
+    if (newTheme === 'light') {
+      document.documentElement.classList.add('light');
+      document.documentElement.classList.remove('dark');
+    } else {
+      document.documentElement.classList.add('dark');
+      document.documentElement.classList.remove('light');
+    }
+  };
+
+  useEffect(() => {
+    const savedTheme = (localStorage.getItem('theme') as 'dark' | 'light') || 'dark';
+    setTheme(savedTheme);
+  }, []);
 
   const isActive = (path: string) => location.pathname === path;
-
-  const marketData = [
-    { pair: "BTC/USD", price: "64,280", change: "+1.93%", up: true },
-    { pair: "GBP/USD", price: "1.2654", change: "+0.08%", up: true },
-    { pair: "DXY", price: "104.38", change: "-0.21%", up: false },
-    { pair: "ETH/USD", price: "3,140", change: "+2.15%", up: true },
-    { pair: "XAU/USD", price: "2,318.40", change: "+0.64%", up: true },
-    { pair: "EUR/USD", price: "1.0847", change: "-0.12%", up: false },
-  ];
 
   useEffect(() => {
     const checkLive = async () => {
@@ -48,13 +77,18 @@ export default function Navbar() {
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 flex flex-col">
       {/* Ticker Tape */}
-      <div className="bg-black/90 border-b border-white/5 py-2 overflow-hidden backdrop-blur-md">
+      <div className="bg-dark-card/30 border-b border-premium-border/50 py-1.5 overflow-hidden backdrop-blur-xl relative z-10 transition-colors">
         <div className="flex animate-ticker whitespace-nowrap">
-          {[...marketData, ...marketData].map((item, i) => (
-            <div key={i} className="flex items-center space-x-4 px-8 border-r border-white/5">
-              <span className="text-[10px] font-black text-gray-500 uppercase tracking-widest">{item.pair}</span>
-              <span className="text-[10px] font-bold text-white">{item.price}</span>
-              <span className={`text-[10px] font-black ${item.up ? 'text-green-500' : 'text-red-500'}`}>
+          {[...marketData, ...marketData, ...marketData, ...marketData].map((item, i) => (
+            <div key={i} className="flex items-center space-x-4 px-10 border-r border-premium-border/30 group">
+              <div className="flex items-center space-x-2">
+                <div className={`w-1 h-1 rounded-full ${item.up ? 'bg-pool-green' : 'bg-red-500'}`} />
+                <span className="mono-label group-hover:text-text transition-colors !text-[9px]">{item.pair}</span>
+              </div>
+              <span className="text-[10px] font-mono text-text tabular-nums opacity-80">
+                {item.price}
+              </span>
+              <span className={`text-[10px] font-bold tracking-tight ${item.up ? 'text-pool-green' : 'text-red-500'}`}>
                 {item.change}
               </span>
             </div>
@@ -62,7 +96,7 @@ export default function Navbar() {
         </div>
       </div>
 
-      <div className="bg-primary/80 backdrop-blur-xl border-b border-white/5">
+      <div className="bg-primary/80 backdrop-blur-xl border-b border-premium-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-20">
             <div className="flex items-center space-x-6">
@@ -77,10 +111,10 @@ export default function Navbar() {
                   />
                 </div>
                 <div className="flex flex-col">
-                  <span className="text-2xl md:text-3xl font-display font-black tracking-tighter leading-none">
-                    <span className="text-white">TRADE</span><span className="text-accent">POOL</span>
+                  <span className="text-2xl md:text-3xl font-display font-medium tracking-tighter leading-none">
+                    <span className="text-text">TRADE</span><span className="text-pool-green">POOL</span>
                   </span>
-                  <span className="text-[8px] text-gray-500 uppercase tracking-[0.4em] font-black leading-none mt-1">ACADEMY</span>
+                  <span className="mono-label !text-[10px] leading-none mt-1">Architects of Capital</span>
                 </div>
               </Link>
 
@@ -97,36 +131,132 @@ export default function Navbar() {
             )}
           </div>
 
-          {/* Desktop Links */}
-          <div className="hidden md:flex items-center space-x-10">
-            {NAV_LINKS.map((link) => (
-              <Link
-                key={link.name}
-                to={link.path}
-                className={`text-[10px] font-black uppercase tracking-[0.2em] transition-all hover:text-accent ${
-                  isActive(link.path) ? 'text-accent' : 'text-white/60'
-                }`}
+            <div className="hidden md:flex items-center space-x-10">
+              <button 
+                onClick={toggleTheme}
+                className="p-2 rounded-full bg-subtle border border-premium-border text-text-muted hover:text-text transition-all hover:scale-110 active:scale-95"
+                title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
               >
-                {link.name}
-              </Link>
-            ))}
-            <Link
-              to="/courses"
-              className="bg-accent text-primary px-8 py-3 rounded-md text-[10px] font-black uppercase tracking-widest hover:bg-white hover:text-primary transition-all shadow-[0_0_20px_rgba(234,179,8,0.2)]"
-            >
-              Join Free
-            </Link>
-          </div>
+                {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              </button>
 
-          {/* Mobile Menu Button */}
-          <div className="md:hidden">
-            <button
-              onClick={() => setIsOpen(!isOpen)}
-              className="p-2 rounded-md hover:bg-white/10 transition-colors"
-            >
-              {isOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-            </button>
-          </div>
+              {NAV_LINKS.map((link) => (
+                <Link
+                  key={link.name}
+                  to={link.path}
+                  className={`mono-label !text-[11px] transition-all hover:text-text ${
+                    isActive(link.path) ? 'text-accent' : 'text-text-muted'
+                  }`}
+                >
+                  {link.name}
+                </Link>
+              ))}
+
+              {user ? (
+                <div className="relative" ref={menuRef}>
+                  <button 
+                    onClick={() => setShowUserMenu(!showUserMenu)}
+                    className="flex items-center space-x-3 bg-subtle hover:bg-premium-border px-3 py-1.5 rounded-full border border-premium-border transition-all group"
+                  >
+                    <div className="w-7 h-7 rounded-full overflow-hidden border border-accent/20">
+                      {user.photoURL ? (
+                        <img src={user.photoURL} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                      ) : (
+                        <div className="w-full h-full bg-accent/10 flex items-center justify-center text-accent">
+                          <UserIcon className="w-3.5 h-3.5" />
+                        </div>
+                      )}
+                    </div>
+                    <span className="text-xs font-semibold text-text-muted group-hover:text-text">
+                      {user.displayName?.split(' ')[0] || 'User'}
+                    </span>
+                  </button>
+
+                  <AnimatePresence>
+                    {showUserMenu && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                        className="absolute right-0 mt-3 w-56 bg-dark-card backdrop-blur-2xl border border-premium-border rounded-xl shadow-2xl overflow-hidden py-2"
+                      >
+                        <Link 
+                          to="/profile" 
+                          onClick={() => setShowUserMenu(false)}
+                          className="flex items-center space-x-3 px-5 py-4 hover:bg-subtle text-text-muted hover:text-text transition-all group border-b border-premium-border"
+                        >
+                          <UserIcon className="w-4 h-4 text-accent" />
+                          <span className="text-[10px] font-black uppercase tracking-widest">My Profile</span>
+                        </Link>
+                        <Link 
+                          to="/settings" 
+                          onClick={() => setShowUserMenu(false)}
+                          className="flex items-center space-x-3 px-5 py-4 hover:bg-subtle text-text-muted hover:text-text transition-all group border-b border-premium-border"
+                        >
+                          <Settings className="w-4 h-4 text-accent" />
+                          <span className="text-[10px] font-black uppercase tracking-widest">Account Settings</span>
+                        </Link>
+                        <Link 
+                          to="/my-courses" 
+                          onClick={() => setShowUserMenu(false)}
+                          className="flex items-center space-x-3 px-5 py-4 hover:bg-subtle text-text-muted hover:text-accent transition-all group border-b border-premium-border"
+                        >
+                          <BookOpen className="w-4 h-4 text-accent" />
+                          <span className="text-[10px] font-black uppercase tracking-widest">My Courses</span>
+                        </Link>
+                        {isAdmin && (
+                          <Link 
+                            to="/admin" 
+                            onClick={() => setShowUserMenu(false)}
+                            className="flex items-center space-x-3 px-5 py-4 hover:bg-subtle text-text-muted hover:text-accent transition-all group border-b border-premium-border"
+                          >
+                            <Settings className="w-4 h-4 group-hover:rotate-90 transition-transform duration-500" />
+                            <span className="text-[10px] font-black uppercase tracking-widest">Admin Console</span>
+                          </Link>
+                        )}
+                        <button 
+                          onClick={() => { logout(); setShowUserMenu(false); }}
+                          className="w-full flex items-center space-x-3 px-5 py-4 hover:bg-red-500/10 text-text-muted hover:text-red-500 transition-all group"
+                        >
+                          <LogOut className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
+                          <span className="text-[10px] font-black uppercase tracking-widest">Sign Out</span>
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center">
+                  <button
+                    onClick={login}
+                    className="bg-accent text-primary px-8 py-3 rounded-full mono-label !text-[11px] hover:brightness-110 transition-all shadow-xl shadow-accent/10"
+                  >
+                    Free Access
+                  </button>
+                  <Link
+                    to="/forgot-password"
+                    className="mono-label !text-[10px] text-text-muted hover:text-accent transition-colors mt-2"
+                  >
+                    Restore Credentials
+                  </Link>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center space-x-4 md:hidden">
+              <button 
+                onClick={toggleTheme}
+                className="p-2 rounded-md hover:bg-subtle transition-colors text-text-muted hover:text-text"
+              >
+                {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+              </button>
+              <button
+                onClick={() => setIsOpen(!isOpen)}
+                className="p-2 rounded-md hover:bg-subtle transition-colors text-text"
+              >
+                {isOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+              </button>
+            </div>
         </div>
       </div>
     </div>
@@ -138,7 +268,7 @@ export default function Navbar() {
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
-            className="md:hidden bg-primary border-t border-white/10 overflow-hidden"
+            className="md:hidden bg-primary border-t border-premium-border overflow-hidden"
           >
             <div className="px-4 py-6 space-y-4">
               {liveSession?.active && (
@@ -160,20 +290,92 @@ export default function Navbar() {
                   key={link.name}
                   to={link.path}
                   onClick={() => setIsOpen(false)}
-                  className={`block text-lg font-medium ${
-                    isActive(link.path) ? 'text-accent' : 'text-gray-300'
+                  className={`block text-lg font-bold uppercase tracking-widest ${
+                    isActive(link.path) ? 'text-accent' : 'text-text-muted'
                   }`}
                 >
                   {link.name}
                 </Link>
               ))}
-              <Link
-                to="/courses"
-                onClick={() => setIsOpen(false)}
-                className="block bg-accent text-primary px-5 py-3 rounded-xl text-center font-bold"
-              >
-                Enroll Now
-              </Link>
+
+              <div className="pt-4 border-t border-premium-border">
+                {user ? (
+                  <div className="space-y-4">
+                    <div className="flex items-center space-x-3 px-1">
+                      <div className="w-10 h-10 rounded-full overflow-hidden border border-accent/30">
+                        {user.photoURL ? (
+                          <img src={user.photoURL} alt="" className="w-full h-full object-cover" />
+                        ) : (
+                          <div className="w-full h-full bg-accent/20 flex items-center justify-center text-accent">
+                            <UserIcon className="w-5 h-5" />
+                          </div>
+                        )}
+                      </div>
+                      <div>
+                        <div className="text-text font-black text-sm uppercase tracking-wider">{user.displayName || 'User'}</div>
+                        <div className="text-text-muted text-[10px] uppercase tracking-widest">{isAdmin ? 'Administrator' : 'Student'}</div>
+                      </div>
+                    </div>
+                    
+                    <Link
+                      to="/profile"
+                      onClick={() => setIsOpen(false)}
+                      className="block bg-subtle text-text px-5 py-4 rounded-xl font-black uppercase tracking-widest text-sm border border-premium-border"
+                    >
+                      My Profile
+                    </Link>
+
+                    <Link
+                      to="/settings"
+                      onClick={() => setIsOpen(false)}
+                      className="block bg-subtle text-text px-5 py-4 rounded-xl font-black uppercase tracking-widest text-sm border border-premium-border"
+                    >
+                      Account Settings
+                    </Link>
+
+                    <Link
+                      to="/my-courses"
+                      onClick={() => setIsOpen(false)}
+                      className="block bg-subtle text-accent px-5 py-4 rounded-xl font-black uppercase tracking-widest text-sm border border-accent/20"
+                    >
+                      My Courses
+                    </Link>
+
+                    {isAdmin && (
+                      <Link
+                        to="/admin"
+                        onClick={() => setIsOpen(false)}
+                        className="block bg-white/5 text-accent px-5 py-4 rounded-xl font-black uppercase tracking-widest text-sm border border-accent/20"
+                      >
+                        Admin Console
+                      </Link>
+                    )}
+
+                    <button
+                      onClick={() => { logout(); setIsOpen(false); }}
+                      className="w-full text-left bg-red-500/10 text-red-500 px-5 py-4 rounded-xl font-black uppercase tracking-widest text-sm border border-red-500/20"
+                    >
+                      Sign Out
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <button
+                      onClick={() => { login(); setIsOpen(false); }}
+                      className="w-full bg-accent text-primary px-5 py-4 rounded-xl font-black uppercase tracking-widest text-sm shadow-[0_0_20px_rgba(34,197,94,0.2)]"
+                    >
+                      Join Free
+                    </button>
+                    <Link
+                      to="/forgot-password"
+                      onClick={() => setIsOpen(false)}
+                      className="block text-center text-text-muted hover:text-accent transition-colors text-[10px] font-black uppercase tracking-widest"
+                    >
+                      Forgot Password?
+                    </Link>
+                  </div>
+                )}
+              </div>
             </div>
           </motion.div>
         )}

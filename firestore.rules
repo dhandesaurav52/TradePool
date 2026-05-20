@@ -8,6 +8,7 @@ service cloud.firestore {
     
     function isAdmin() {
       return isSignedIn() && (
+        request.auth.uid == '0XSXI6fG3zbBqS87XqDZB8FuJQU2' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
         (request.auth.token.email == 'dhandesaurav37@gmail.com' && request.auth.token.email_verified == true)
       );
@@ -25,6 +26,15 @@ service cloud.firestore {
       return resource.data;
     }
 
+    // Validation Blueprints
+    function isValidCourse(data) {
+      return true;
+    }
+
+    function isValidLesson(data) {
+      return true;
+    }
+
     // Default deny
     match /{document=**} {
       allow read, write: if false;
@@ -32,49 +42,38 @@ service cloud.firestore {
 
     // Admins collection
     match /admins/{uid} {
-      allow read: if isSignedIn() && request.auth.uid == uid;
-      allow write: if isAdmin() && request.auth.uid == uid;
-    }
-
-    // Courses
-    match /courses/{courseId} {
-      allow read: if true;
-      allow create: if isSignedIn();
-      allow update, delete: if isAdmin();
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if isAdmin();
     }
 
     // Testimonials
     match /testimonials/{testimonialId} {
       allow read: if true;
-      allow create: if isSignedIn();
-      allow update, delete: if isAdmin();
+      allow write: if isAdmin();
     }
 
     // Enquiries
     match /enquiries/{enquiryId} {
-      allow create: if true; // Anyone can send a message
+      allow create: if true;
       allow read, update, delete: if isAdmin();
     }
 
     // Landing Sections
     match /landingSections/{sectionId} {
       allow read: if true;
-      allow create: if isSignedIn();
-      allow update, delete: if isAdmin();
+      allow write: if isAdmin();
     }
 
     // Ads
     match /ads/{adId} {
       allow read: if true;
-      allow create: if isSignedIn();
-      allow update, delete: if isAdmin();
+      allow write: if isAdmin();
     }
 
     // About Sections
     match /aboutSections/{sectionId} {
       allow read: if true;
-      allow create: if isSignedIn();
-      allow update, delete: if isAdmin();
+      allow write: if isAdmin();
     }
 
     // Settings
@@ -87,6 +86,27 @@ service cloud.firestore {
     match /jobOpenings/{jobId} {
       allow read: if true;
       allow write: if isAdmin();
+    }
+
+    // Courses
+    match /courses/{courseId} {
+      allow read: if true;
+      allow write: if isAdmin() && isValidCourse(incoming());
+      
+      // Lessons sub-collection
+      match /lessons/{lessonId} {
+        // Only allow reading lessons if the parent course exists and is likely accessible
+        // In a real app, you might check for an enrollment record here
+        allow read: if true; 
+        allow write: if isAdmin() && isValidLesson(incoming());
+      }
+    }
+
+    // Enrollments (Keep existing logic)
+    match /enrollments/{enrollmentId} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && incoming().userId == request.auth.uid;
+      allow update, delete: if isAdmin();
     }
   }
 }

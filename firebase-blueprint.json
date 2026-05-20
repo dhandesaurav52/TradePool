@@ -1,40 +1,5 @@
 {
   "entities": {
-    "Course": {
-      "title": "Course",
-      "description": "Educational course details",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string" },
-        "title": { "type": "string" },
-        "description": { "type": "string" },
-        "duration": { "type": "string" },
-        "level": { "type": "string", "enum": ["Beginner", "Intermediate", "Advanced"] },
-        "price": { "type": "string" },
-        "thumbnail": { "type": "string" },
-        "lessons": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": { "type": "string" },
-              "title": { "type": "string" },
-              "videoUrl": { "type": "string" },
-              "content": { "type": "string" }
-            }
-          }
-        },
-        "gallery": {
-          "type": "array",
-          "items": { "type": "object" }
-        },
-        "additionalVideos": {
-          "type": "array",
-          "items": { "type": "object" }
-        }
-      },
-      "required": ["id", "title", "description", "duration", "level", "price"]
-    },
     "Testimonial": {
       "title": "Testimonial",
       "description": "Student reviews and success stories",
@@ -121,13 +86,44 @@
         "postedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "title", "department", "type", "description", "status"]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Educational course metadata",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "shortDescription": { "type": "string" },
+        "longDescription": { "type": "string" },
+        "thumbnail": { "type": "string" },
+        "category": { "type": "string" },
+        "instructor": { "type": "string" },
+        "duration": { "type": "string" },
+        "enrolledCount": { "type": "integer" },
+        "rating": { "type": "number" },
+        "isVisible": { "type": "boolean" },
+        "order": { "type": "integer" }
+      },
+      "required": ["id", "title", "shortDescription", "isVisible", "order"]
+    },
+    "Lesson": {
+      "title": "Lesson",
+      "description": "Individual lesson within a course",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "type": { "type": "string", "enum": ["VIDEO", "IMAGE"] },
+        "content": { "type": "string" },
+        "videoUrl": { "type": "string" },
+        "duration": { "type": "string" },
+        "order": { "type": "integer" }
+      },
+      "required": ["id", "title", "type", "order"]
     }
   },
   "firestore": {
-    "/courses/{courseId}": {
-      "schema": "Course",
-      "description": "Collection of courses"
-    },
     "/testimonials/{testimonialId}": {
       "schema": "Testimonial",
       "description": "Collection of testimonials"
@@ -149,12 +145,20 @@
       "description": "Dynamic about page sections"
     },
     "/settings/liveSession": {
-      "schema": "LiveSession",
-      "description": "Global live session settings"
+       "schema": "LiveSession",
+       "description": "Global live session settings"
     },
     "/jobOpenings/{jobId}": {
       "schema": "JobOpening",
       "description": "Collection of job openings"
+    },
+    "/courses/{courseId}": {
+      "schema": "Course",
+      "description": "Main course documents"
+    },
+    "/courses/{courseId}/lessons/{lessonId}": {
+      "schema": "Lesson",
+      "description": "Sub-collection of lessons for each course"
     }
   }
 }

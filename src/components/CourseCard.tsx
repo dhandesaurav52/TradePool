@@ -1,79 +1,100 @@
-import { BookOpen, Clock, PlayCircle } from 'lucide-react';
+import { motion } from 'motion/react';
+import { BookOpen, Clock, BarChart, ArrowRight, ChevronsRight } from 'lucide-react';
 import { Course } from '../types';
-import { WHATSAPP_LINK } from '../constants';
 import { Link } from 'react-router-dom';
 
 interface CourseCardProps {
   course: Course;
-  key?: string | number;
+  index: number;
+  isEnrolled?: boolean;
 }
 
-export default function CourseCard({ course }: CourseCardProps) {
+export default function CourseCard({ course, index, isEnrolled }: CourseCardProps) {
+  const getLevelColor = (level: string) => {
+    const l = level?.toUpperCase();
+    switch (l) {
+      case 'BEGINNER': return 'text-green-400 bg-green-400/10 border-green-500/20';
+      case 'INTERMEDIATE': return 'text-yellow-400 bg-yellow-400/10 border-yellow-500/20';
+      case 'PROFESSIONAL': 
+      case 'ADVANCED':
+      case 'ADVANCE':
+        return 'text-red-500 bg-red-500/10 border-red-500/20 shadow-[0_0_15px_rgba(239,68,68,0.1)]';
+      default: return 'text-red-500 bg-red-500/10 border-red-500/20';
+    }
+  };
+
   return (
-    <div className="premium-card group flex flex-col h-full transform transition-all duration-500 hover:-translate-y-2">
-      <Link to={`/courses/${course.id}`} className="block overflow-hidden h-56 bg-black relative flex items-center justify-center">
-        {course.thumbnail ? (
-          <img 
-            src={course.thumbnail} 
-            alt={course.title}
-            className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 opacity-90 group-hover:opacity-100"
-            referrerPolicy="no-referrer"
-          />
-        ) : (
-          <BookOpen className="w-12 h-12 text-white/10 group-hover:scale-110 transition-transform" />
-        )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent"></div>
-        
-        <div className="absolute top-6 left-6 px-3 py-1 rounded-sm bg-white text-black text-[9px] font-black uppercase tracking-widest z-10">
-          {course.level}
+    <motion.div
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: index * 0.1 }}
+      className="group bg-secondary border border-premium-border rounded-2xl overflow-hidden hover:border-accent transition-all duration-500"
+    >
+      <div className="relative aspect-video overflow-hidden">
+        <img 
+          src={course.thumbnail} 
+          alt={course.title}
+          className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
+        />
+        <div className="absolute top-4 right-4">
+          <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest ${getLevelColor(course.level)}`}>
+            {course.level}
+          </span>
         </div>
-        
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <div className="w-14 h-14 bg-accent rounded-full flex items-center justify-center transform scale-0 group-hover:scale-100 transition-transform duration-500 shadow-[0_0_30px_rgba(234,179,8,0.4)]">
-              <PlayCircle className="w-8 h-8 text-primary" />
-            </div>
-        </div>
-      </Link>
-      
-      <div className="p-8 flex flex-col flex-grow bg-dark-card">
-        <Link to={`/courses/${course.id}`}>
-          <h3 className="text-2xl font-display font-black text-white mb-4 group-hover:text-accent transition-colors">
-            {course.title}
-          </h3>
-        </Link>
-        <p className="text-gray-500 text-sm mb-8 line-clamp-2 leading-relaxed font-body">
-          {course.description}
+      </div>
+
+      <div className="p-6">
+        <h3 className="text-xl font-display font-black text-text mb-3 line-clamp-1 group-hover:text-accent transition-colors">
+          {course.title}
+        </h3>
+        <p className="text-text-muted text-sm mb-6 line-clamp-2 font-sans leading-relaxed">
+          {course.shortDescription}
         </p>
-        
-        <div className="mt-auto space-y-6">
-          <div className="flex items-center justify-between text-[11px] font-black text-gray-500 border-t border-white/5 pt-6 uppercase tracking-widest">
-            <span className="flex items-center">
-              <Clock className="w-4 h-4 mr-2 text-accent" />
-              {course.duration}
-            </span>
-            <span className="text-white text-lg">
-              {course.price}
-            </span>
+
+        <div className="grid grid-cols-2 gap-4 mb-8">
+          <div className="flex items-center gap-2 text-[10px] text-text-muted font-mono uppercase tracking-tighter">
+            <BookOpen size={14} className="text-accent" />
+            <span>{course.totalLessons} Lessons</span>
           </div>
-          
-          <div className="grid grid-cols-2 gap-4">
-            <Link
+          <div className="flex items-center gap-2 text-[10px] text-text-muted font-mono uppercase tracking-tighter">
+            <Clock size={14} className="text-accent" />
+            <span>{course.duration}</span>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between pt-6 border-t border-premium-border">
+          <div className="flex flex-col">
+            <span className="text-xs text-text-muted uppercase tracking-widest font-mono">
+              {isEnrolled ? 'Enrolled' : 'Premium Access'}
+            </span>
+            <span className="text-xl font-display font-black text-text">₹{course.price}</span>
+          </div>
+          <div className="flex gap-2">
+            <Link 
               to={`/courses/${course.id}`}
-              className="text-center border border-white/10 text-white/60 py-3 rounded-md text-[10px] font-black uppercase tracking-widest hover:bg-white/5 hover:text-white transition-all"
+              className={`flex items-center justify-center h-12 rounded-xl transition-all duration-500 overflow-hidden relative group/btn ${
+                isEnrolled 
+                  ? 'w-12 md:hover:w-36 bg-secondary border border-premium-border text-text hover:border-accent' 
+                  : 'w-12 md:hover:w-36 bg-accent text-primary hover:bg-text'
+              }`}
             >
-              Curriculum
+              <span className="absolute left-6 opacity-0 group-hover/btn:opacity-100 whitespace-nowrap text-[10px] font-black uppercase tracking-widest transition-all duration-500 transform translate-x-4 group-hover/btn:translate-x-0">
+                Details
+              </span>
+              <ChevronsRight size={18} className="transition-transform duration-500 group-hover/btn:translate-x-10" />
             </Link>
-            <a
-              href={WHATSAPP_LINK}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-center bg-accent text-primary py-3 rounded-md text-[10px] font-black uppercase tracking-widest hover:bg-white transition-all shadow-xl"
-            >
-              Enroll Now
-            </a>
+
+            {isEnrolled && (
+              <Link 
+                to={`/learn/${course.id}`}
+                className="flex items-center justify-center px-6 h-12 rounded-xl bg-accent text-primary font-black uppercase tracking-widest text-[10px] hover:bg-text transition-all shadow-lg shadow-accent/20"
+              >
+                Resume
+              </Link>
+            )}
           </div>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 }

@@ -28,24 +28,24 @@ export default function About() {
   }
 
   return (
-    <div className="bg-primary min-h-screen relative overflow-hidden text-white">
-      <div className="absolute inset-0 bg-premium-grid opacity-20 pointer-events-none"></div>
+    <div className="bg-primary min-h-screen relative overflow-hidden text-text">
+      <div className="absolute inset-0 bg-premium-grid opacity-10 pointer-events-none"></div>
       
       {/* 1. Hero Section */}
-      <section className="relative pt-48 pb-32 overflow-hidden">
+      <section className="relative pt-56 pb-32 overflow-hidden">
         <div className="max-w-7xl mx-auto px-4 relative z-10">
           <motion.div 
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
             className="text-center"
           >
-            <div className="inline-block px-4 py-1.5 border border-white/10 bg-white/5 backdrop-blur-md rounded-full mb-8 italic">
-              <span className="text-accent text-[10px] font-black uppercase tracking-[0.4em]">Established 2021</span>
+            <div className="inline-block px-4 py-1.5 border border-premium-border bg-subtle backdrop-blur-md rounded-full mb-10">
+              <span className="text-accent mono-label">Established 2021</span>
             </div>
-            <h1 className="text-6xl md:text-[9rem] font-display font-black text-white mb-10 tracking-tight leading-none uppercase italic">
-              Legacy <span className="text-accent">Pool</span>
+            <h1 className="text-3xl md:text-5xl lg:text-6xl font-display font-medium text-text mb-8 tracking-tighter uppercase leading-[0.9] break-words">
+              Legacy <span className="text-pool-green underline decoration-pool-green/20 underline-offset-8">Pool</span>
             </h1>
-            <p className="text-gray-400 text-xl md:text-2xl max-w-3xl mx-auto leading-relaxed font-body">
+            <p className="text-text-muted text-xl md:text-2xl max-w-3xl mx-auto leading-relaxed font-sans">
               We are traders first. Built on real market experience, institutional-grade strategies, and a vision for consistent profitability.
             </p>
           </motion.div>
@@ -53,9 +53,9 @@ export default function About() {
       </section>
 
       {/* 2. Brand Overview & Identity */}
-      <section className="py-32 relative">
+      <section className="section-padding relative">
         <div className="max-w-7xl mx-auto px-4 relative z-10">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-32 items-center">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-24 items-center">
             <motion.div 
               initial={{ opacity: 0, x: -30 }}
               whileInView={{ opacity: 1, x: 0 }}
@@ -63,10 +63,10 @@ export default function About() {
               className="space-y-12"
             >
               <div>
-                <span className="text-accent text-[10px] font-black uppercase tracking-[0.4em] mb-4 block italic">Our Identity</span>
-                <h2 className="text-5xl md:text-7xl font-display font-black text-white mb-8 uppercase tracking-tighter italic">No Noise. <br/><span className="text-gray-600">Pure Signal.</span></h2>
-                <p className="text-gray-400 text-xl leading-relaxed font-body">
-                  TradePool Academy is not just an education platform; it's a trading-focused identity. We believe in <span className="text-white font-black italic underline decoration-accent/30 underline-offset-4">real market experience</span>, not fake screenshots or marketing hype.
+                <span className="mono-label !text-accent mb-4 block">Our Identity</span>
+                <h2 className="text-4xl md:text-5xl font-display font-medium text-text mb-8 uppercase tracking-tighter leading-[0.9]">No Noise. <br/><span className="text-text-muted">Pure Signal.</span></h2>
+                <p className="text-text-muted text-lg leading-relaxed font-sans">
+                  TradePool Academy is not just an education platform; it's a trading-focused identity. We believe in <span className="text-text font-semibold underline decoration-accent/30 underline-offset-4">real market experience</span>, not fake screenshots or marketing hype.
                 </p>
               </div>
               
@@ -76,13 +76,13 @@ export default function About() {
                   { icon: ShieldAlert, title: "Anti-Influence", text: "No 'signal selling', no 'guru' marketing. We share what we actually trade." },
                   { icon: Globe, title: "Global Markets", text: "From Indian Stock Market beginnings to 24/5 mastery in Forex (XAU/USD, EUR/USD, BTC/USD)." }
                 ].map((item, i) => (
-                  <div key={i} className="flex gap-8 p-10 premium-card hover:border-accent/40 transition-all group">
-                    <div className="w-14 h-14 bg-white/5 border border-white/10 rounded-2xl flex items-center justify-center group-hover:bg-accent group-hover:text-primary transition-all duration-500">
+                  <div key={i} className="flex gap-8 p-10 premium-card">
+                    <div className="w-14 h-14 bg-subtle border border-premium-border/50 rounded-2xl flex items-center justify-center group-hover:bg-accent group-hover:text-primary transition-all duration-500">
                       <item.icon className="w-7 h-7" />
                     </div>
                     <div>
-                      <h4 className="font-display font-black text-white text-xl uppercase italic mb-2 tracking-tight">{item.title}</h4>
-                      <p className="text-sm text-gray-500 leading-relaxed font-body">{item.text}</p>
+                      <h4 className="font-display font-medium text-text text-xl uppercase mb-2 tracking-tight">{item.title}</h4>
+                      <p className="text-sm text-text-muted leading-relaxed font-sans">{item.text}</p>
                     </div>
                   </div>
                 ))}
@@ -96,17 +96,17 @@ export default function About() {
               transition={{ duration: 0.8 }}
               className="relative"
             >
-              <div className="aspect-[4/5] rounded-[3rem] overflow-hidden border border-white/10 relative group">
+              <div className="aspect-[4/5] rounded-[3rem] overflow-hidden border border-premium-border/50 relative group">
                 <img 
                   src="https://images.unsplash.com/photo-1611974714658-75d4f11a83e9?q=80&w=2070&auto=format&fit=crop" 
                   alt="Market Analysis" 
-                  className="w-full h-full object-cover grayscale opacity-40 group-hover:grayscale-0 group-hover:opacity-100 transition-all duration-1000"
+                  className="w-full h-full object-cover group-hover:scale-105 transition-all duration-1000"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-primary via-transparent to-transparent"></div>
               </div>
               <div className="absolute -bottom-12 -left-12 premium-card p-10 max-w-xs md:block hidden border-accent/20">
                  <h4 className="text-accent font-black uppercase text-[10px] tracking-[0.3em] mb-4 italic">The Foundation</h4>
-                 <p className="text-white font-bold text-base leading-relaxed">Founded in 2021, evolving through the Indian Stock Market into global Forex dominance.</p>
+                 <p className="text-text-muted font-bold text-base leading-relaxed">Founded in 2021, evolving through the Indian Stock Market into global Forex dominance.</p>
               </div>
             </motion.div>
           </div>
@@ -114,32 +114,32 @@ export default function About() {
       </section>
 
       {/* 3. Mission & Vision */}
-      <section className="py-32 relative h-full">
+      <section className="section-padding relative">
         <div className="max-w-7xl mx-auto px-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
             <motion.div 
-              whileHover={{ y: -10 }}
+              whileHover={{ y: -5 }}
               className="premium-card p-16 relative overflow-hidden group"
             >
-              <div className="absolute inset-0 bg-premium-grid opacity-10"></div>
-              <div className="w-16 h-16 bg-white/5 border border-white/10 rounded-2xl flex items-center justify-center mb-10 shadow-lg group-hover:bg-white group-hover:text-primary transition-all duration-500">
+              <div className="absolute inset-0 bg-premium-grid opacity-5"></div>
+              <div className="w-16 h-16 bg-subtle border border-premium-border/50 rounded-2xl flex items-center justify-center mb-10 shadow-lg group-hover:bg-accent group-hover:text-primary transition-all duration-500">
                 <Target className="w-8 h-8" />
               </div>
-              <h3 className="text-3xl font-display font-black text-white mb-6 uppercase italic tracking-tight">Our Mission</h3>
-              <p className="text-gray-400 leading-relaxed text-xl font-body">
+              <h3 className="text-3xl font-display font-medium text-text mb-6 uppercase tracking-tight">Our Mission</h3>
+              <p className="text-text-muted leading-relaxed text-lg font-sans">
                 To help traders understand the market deeply and trade with confidence using structured, real-world strategies that we actually use in our daily sessions.
               </p>
             </motion.div>
 
             <motion.div 
-              whileHover={{ y: -10 }}
-              className="premium-card bg-accent p-16 relative overflow-hidden group border-none"
+              whileHover={{ y: -5 }}
+              className="bg-accent p-16 rounded-3xl relative overflow-hidden group shadow-2xl shadow-accent/20"
             >
-              <div className="w-16 h-16 bg-primary rounded-2xl flex items-center justify-center mb-10 shadow-xl group-hover:scale-110 transition-transform duration-500">
-                <Lightbulb className="w-8 h-8 text-accent" />
+              <div className="w-16 h-16 bg-primary/20 backdrop-blur-sm rounded-2xl flex items-center justify-center mb-10 shadow-xl group-hover:scale-110 transition-transform duration-500">
+                <Lightbulb className="w-8 h-8 text-primary dark:text-primary" />
               </div>
-              <h3 className="text-3xl font-display font-black text-primary mb-6 uppercase italic tracking-tight">Our Vision</h3>
-              <p className="text-primary/80 leading-relaxed text-xl font-black italic">
+              <h3 className="text-3xl font-display font-medium text-primary mb-6 uppercase tracking-tight">Our Vision</h3>
+              <p className="text-primary/90 leading-relaxed text-lg font-medium">
                 To build a strong trading community where traders grow together, learn together, and achieve consistent profitability without depending on false promises.
               </p>
             </motion.div>
@@ -152,7 +152,7 @@ export default function About() {
         <div className="max-w-7xl mx-auto px-4">
           <div className="text-center mb-24">
             <span className="text-accent text-[10px] font-black uppercase tracking-[0.4em] mb-4 block italic">Competitive Edge</span>
-            <h2 className="text-5xl md:text-8xl font-display font-black text-white uppercase italic mb-4 tracking-tighter">The TradePool <span className="text-accent">Protocol</span></h2>
+            <h2 className="text-3xl md:text-5xl font-display font-semibold text-text uppercase mb-4 tracking-tight">The Trade<span className="text-pool-green underline decoration-pool-green/20 underline-offset-8">Pool</span> Protocol</h2>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-10">
@@ -166,8 +166,8 @@ export default function About() {
             ].map((item, i) => (
               <div key={i} className="p-12 premium-card hover:-translate-y-2 transition-all duration-500 group">
                 <item.icon className="w-12 h-12 text-accent mb-8 group-hover:scale-110 transition-transform" />
-                <h4 className="text-2xl font-display font-black text-white mb-4 uppercase italic tracking-tight">{item.title}</h4>
-                <p className="text-gray-500 text-sm leading-relaxed font-body">{item.text}</p>
+                <h4 className="text-xl font-display font-semibold text-text mb-3 uppercase tracking-tight">{item.title}</h4>
+                <p className="text-text-muted text-sm leading-relaxed">{item.text}</p>
               </div>
             ))}
           </div>
@@ -177,13 +177,13 @@ export default function About() {
       {/* 6. Our Journey timeline */}
       <section className="py-32 relative">
         <div className="max-w-7xl mx-auto px-4">
-          <div className="text-center mb-32">
+          <div className="text-center mb-24">
             <span className="text-accent text-[10px] font-black uppercase tracking-[0.4em] mb-4 block italic">Since 2021</span>
-            <h2 className="text-5xl md:text-8xl font-display font-black text-white uppercase italic tracking-tight">The <span className="text-accent">Evolution</span></h2>
+            <h2 className="text-3xl md:text-5xl font-display font-semibold text-text uppercase tracking-tight">The <span className="text-pool-green underline decoration-pool-green/20 underline-offset-8">Evolution</span></h2>
           </div>
 
-          <div className="space-y-24 max-w-5xl mx-auto relative">
-            <div className="absolute left-[19px] md:left-1/2 top-0 bottom-0 w-px bg-white/5 md:-ml-px"></div>
+          <div className="space-y-20 max-w-5xl mx-auto relative">
+            <div className="absolute left-[19px] md:left-1/2 top-0 bottom-0 w-px bg-premium-border md:-ml-px"></div>
             
             {[
               { year: "2021", event: "The Genesis", detail: "Started as individual traders learning, experiencing losses, and building the first layer of our disciplined system in the Indian Stock Market." },
@@ -195,23 +195,23 @@ export default function About() {
                 <div className="md:w-1/2 flex items-center md:justify-end px-12 order-2 md:order-1">
                    {i % 2 !== 0 && (
                      <div className="text-left md:text-right">
-                        <span className="text-accent font-black text-4xl italic mb-4 block">{step.year}</span>
-                        <h4 className="text-3xl font-display font-black text-white uppercase italic mb-4">{step.event}</h4>
-                        <p className="text-gray-500 leading-relaxed text-lg font-body">{step.detail}</p>
+                        <span className="text-accent font-bold text-3xl mb-3 block">{step.year}</span>
+                        <h4 className="text-2xl font-display font-semibold text-text uppercase mb-3">{step.event}</h4>
+                        <p className="text-text-muted leading-relaxed text-base">{step.detail}</p>
                      </div>
                    )}
                 </div>
                 
-                <div className="w-10 h-10 rounded-full bg-accent absolute left-0 md:left-1/2 md:-ml-5 top-0 ring-[12px] ring-black z-20 flex items-center justify-center shadow-[0_0_30px_rgba(234,179,8,0.4)]">
-                   <div className="w-3 h-3 bg-primary rounded-full"></div>
+                <div className="w-10 h-10 rounded-full bg-accent absolute left-0 md:left-1/2 md:-ml-5 top-0 ring-[8px] ring-primary z-20 flex items-center justify-center shadow-lg shadow-accent/20">
+                   <div className="w-2.5 h-2.5 bg-primary rounded-full"></div>
                 </div>
 
                 <div className="md:w-1/2 flex items-center px-12 order-3 md:order-2">
                    {i % 2 === 0 && (
                      <div className="text-left">
-                        <span className="text-accent font-black text-4xl italic mb-4 block">{step.year}</span>
-                        <h4 className="text-3xl font-display font-black text-white uppercase italic mb-4">{step.event}</h4>
-                        <p className="text-gray-500 leading-relaxed text-lg font-body">{step.detail}</p>
+                        <span className="text-accent font-bold text-3xl mb-3 block">{step.year}</span>
+                        <h4 className="text-2xl font-display font-semibold text-text uppercase mb-3">{step.event}</h4>
+                        <p className="text-text-muted leading-relaxed text-base">{step.detail}</p>
                      </div>
                    )}
                 </div>
@@ -224,23 +224,23 @@ export default function About() {
       {/* 8. Call To Action */}
       <section className="py-48 relative">
         <div className="max-w-7xl mx-auto px-4">
-          <div className="premium-card p-16 md:p-32 text-center relative overflow-hidden bg-black group border-accent/20">
+          <div className="premium-card p-16 md:p-32 text-center relative overflow-hidden group border-accent/20">
             <div className="absolute inset-0 bg-premium-grid opacity-10"></div>
             <div className="absolute inset-0 bg-gradient-to-br from-accent/5 via-transparent to-transparent"></div>
             <div className="absolute -top-24 -right-24 w-96 h-96 bg-accent/5 blur-[120px] rounded-full group-hover:bg-accent/10 transition-all duration-1000"></div>
             
             <div className="relative z-10">
               <span className="text-accent text-[10px] font-black uppercase tracking-[0.4em] mb-8 block italic">Join The Network</span>
-              <h2 className="text-5xl md:text-[7rem] font-display font-black text-white mb-12 tracking-tight leading-none uppercase italic">READY TO TRADE <br/><span className="text-accent">WITH LOGIC?</span></h2>
-              <p className="text-gray-400 text-xl font-body mb-16 max-w-3xl mx-auto leading-relaxed">
-                Join TradePool Academy and start your journey towards becoming a confident and disciplined trader. No false promises—just pure market mechanics.
+              <h2 className="text-4xl md:text-6xl font-display font-semibold text-text mb-10 tracking-tight leading-[1.1] uppercase">READY TO TRADE <br/><span className="text-accent underline underline-offset-8 decoration-accent/20">WITH LOGIC?</span></h2>
+              <p className="text-text-muted text-xl font-sans mb-16 max-w-3xl mx-auto leading-relaxed">
+                Join TradePool Academy and start your journey towards becoming a confident and disciplined trader. No false promises—only market mechanics.
               </p>
               
-              <div className="flex flex-wrap justify-center gap-8">
-                <Link to="/courses" className="px-14 py-6 bg-accent text-primary rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:bg-white hover:scale-105 transition-all shadow-[0_0_30px_rgba(234,179,8,0.2)]">
-                  Browse Tracks
+              <div className="flex flex-wrap justify-center gap-6">
+                <Link to="/contact" className="px-12 py-5 bg-accent text-primary rounded-full text-[11px] font-bold uppercase tracking-wider hover:brightness-110 transition-all shadow-lg shadow-accent/20">
+                  Connect with the Desk
                 </Link>
-                <Link to="/contact" className="px-14 py-6 border border-white/20 text-white rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:bg-white/5 transition-all">
+                <Link to="/contact" className="px-12 py-5 border border-premium-border text-text rounded-full text-[11px] font-bold uppercase tracking-wider hover:bg-premium-border transition-all">
                   Contact Desk
                 </Link>
               </div>
@@ -250,11 +250,26 @@ export default function About() {
       </section>
 
       {/* Render Dynamic Sections if they exist (at bottom) */}
-      {sections.length > 0 && (
-        <div className="py-24 border-t border-white/5">
-           {/* Dynamic sections rendered here if needed */}
-        </div>
-      )}
+      {sections.map((section) => {
+        if (!section.isVisible) return null;
+        const accentColor = section.accentColor || '#22c55e';
+        const fontClass = section.fontFamily ? `font-${section.fontFamily}` : '';
+        const sectionStyle = { '--section-accent': accentColor } as React.CSSProperties;
+
+        return (
+          <div key={section.id} style={sectionStyle} className={fontClass}>
+             {/* Simple rendering for about sections, can be expanded to full LandingPageSection renderer if needed */}
+             <section className="section-padding relative overflow-hidden">
+                <div className="max-w-7xl mx-auto px-4">
+                   <div className="text-center mb-16">
+                      <h2 className="text-4xl md:text-6xl font-display font-medium text-text mb-6 uppercase tracking-tighter">{section.title}</h2>
+                      <p className="text-text-muted text-lg leading-relaxed font-sans max-w-4xl mx-auto">{section.description}</p>
+                   </div>
+                </div>
+             </section>
+          </div>
+        );
+      })}
     </div>
   );
 }

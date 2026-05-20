@@ -1,23 +1,3 @@
-export interface Lesson {
-  id: string;
-  title: string;
-  videoUrl?: string;
-  content?: string;
-}
-
-export interface Course {
-  id: string;
-  title: string;
-  description: string;
-  duration: string;
-  level: 'Beginner' | 'Intermediate' | 'Advanced';
-  price: string;
-  thumbnail?: string;
-  lessons?: Lesson[];
-  gallery?: LandingMedia[];
-  additionalVideos?: LandingMedia[];
-}
-
 export interface Testimonial {
   id: string;
   name: string;
@@ -57,8 +37,48 @@ export interface JobOpening {
   postedAt: string;
 }
 
+export type CourseLevel = 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED' | 'PROFESSIONAL';
+
+export interface Lesson {
+  id: string;
+  title: string;
+  description: string;
+  type: 'VIDEO' | 'TEXT' | 'IMAGE';
+  videoUrl?: string;
+  content?: string;
+  duration?: string;
+  order: number;
+  additionalImages?: string[];
+}
+
+export interface Course {
+  id: string;
+  title: string;
+  shortDescription: string;
+  fullDescription: string;
+  thumbnail: string;
+  price: string;
+  level: CourseLevel;
+  totalLessons: number;
+  duration: string;
+  instructor: string;
+  lessons: Lesson[];
+  isVisible: boolean;
+  lessonCount?: number;
+  updatedDate?: string;
+  order?: number;
+}
+
+export interface Enrollment {
+  id: string;
+  userId: string;
+  courseId: string;
+  enrolledAt: string;
+}
+
 export type AnimationStyle = 'slider' | 'fade' | 'auto-scroll' | 'manual';
 export type LayoutStyle = 'centered' | 'side-by-side' | 'split-reversed' | 'fullscreen-bg';
+export type FontFamily = 'sans' | 'display' | 'mono' | 'body';
 
 export interface LandingPageButton {
   id: string;
@@ -71,17 +91,20 @@ export interface LandingMedia {
   id: string;
   type: 'image' | 'video' | 'youtube';
   url: string;
+  title?: string;
 }
 
 export interface LandingPageSection {
   id: string;
-  type: 'hero' | 'features' | 'testimonials' | 'courses' | 'cta' | 'stats' | 'custom' | 'ad';
+  type: 'hero' | 'features' | 'testimonials' | 'cta' | 'stats' | 'custom' | 'ad';
   isVisible: boolean;
   order: number;
   title?: string;
   subtitle?: string;
   description?: string;
   layout?: LayoutStyle;
+  accentColor?: string;
+  fontFamily?: FontFamily;
   buttons?: LandingPageButton[];
   media?: LandingMedia[];
   animationStyle?: AnimationStyle;

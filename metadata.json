@@ -1,6 +1,13 @@
 {
   "name": "Tradepool Academy",
   "description": "A premier trading education platform teaching technical analysis, charts, and strategies for modern traders.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": [
+    "accelerometer",
+    "autoplay",
+    "clipboard-write",
+    "encrypted-media",
+    "gyroscope",
+    "picture-in-picture"
+  ],
   "majorCapabilities": []
 }

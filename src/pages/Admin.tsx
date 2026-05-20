@@ -1,32 +1,33 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Lock, LogOut, Plus, Edit2, Trash2, BookOpen, MessageSquare, Star, Mail, LayoutDashboard, X, Settings as SettingsIcon, Radio, Layout, Eye, EyeOff, ArrowUp, ArrowDown, Layers, MonitorPlay, Image as ImageIcon, Video, Link as LinkIcon, MoveVertical, Upload, Check, Users, Search, Filter, Camera, Briefcase } from 'lucide-react';
+import { Lock, LogOut, Plus, Edit2, Trash2, BookOpen, MessageSquare, Star, Mail, LayoutDashboard, X, Settings as SettingsIcon, Radio, Layout, Eye, EyeOff, ArrowUp, ArrowDown, Layers, MonitorPlay, Image as ImageIcon, Video, Link as LinkIcon, MoveVertical, Upload, Check, Users, Search, Filter, Camera, Clock, Briefcase, Info } from 'lucide-react';
 import { storage } from '../lib/storage';
-import { STORAGE_KEYS, ADMIN_PASSWORD } from '../constants';
-import { Course, Testimonial, Enquiry, LandingPageSection, Advertisement, LandingPageButton, LandingMedia, AnimationStyle, JobOpening } from '../types';
+import { STORAGE_KEYS } from '../constants';
+import { Testimonial, Enquiry, LandingPageSection, Advertisement, LandingPageButton, LandingMedia, AnimationStyle, JobOpening, Course, Lesson, CourseLevel } from '../types';
+import { VideoPlayer } from '../components/VideoPlayer';
 import { auth, db } from '../lib/firebase';
-import { signInWithPopup, GoogleAuthProvider, onAuthStateChanged, signOut, User } from 'firebase/auth';
+import { useAuth } from '../lib/AuthContext';
 import { doc, getDoc } from 'firebase/firestore';
 
-type Tab = 'courses' | 'testimonials' | 'enquiries' | 'landing' | 'about' | 'careers' | 'settings';
+
+
+type Tab = 'testimonials' | 'enquiries' | 'landing' | 'about' | 'careers' | 'courses' | 'settings';
 
 export default function Admin() {
-  const [user, setUser] = useState<User | null>(null);
-  const [isAdminUser, setIsAdminUser] = useState(false);
+  const { user, isAdmin: isAdminUser, loading: authLoading, login: handleLogin, logout: handleLogout } = useAuth();
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<Tab>('courses');
+  const [activeTab, setActiveTab] = useState<Tab>('testimonials');
   const [showModal, setShowModal] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<{ id: string, type: string } | null>(null);
   const [editingItem, setEditingItem] = useState<any>(null);
-  const [isAddingCourse, setIsAddingCourse] = useState(false);
 
   // Data states
-  const [courses, setCourses] = useState<Course[]>([]);
   const [testimonials, setTestimonials] = useState<Testimonial[]>([]);
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
   const [landingSections, setLandingSections] = useState<LandingPageSection[]>([]);
   const [aboutSections, setAboutSections] = useState<LandingPageSection[]>([]);
   const [jobOpenings, setJobOpenings] = useState<JobOpening[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
   const [ads, setAds] = useState<Advertisement[]>([]);
   const [liveSession, setLiveSession] = useState({ active: false, link: '', title: '' });
   const [isSaving, setIsSaving] = useState(false);
@@ -36,90 +37,38 @@ export default function Admin() {
   const [enquiryStatusFilter, setEnquiryStatusFilter] = useState<'all' | 'new' | 'contacted' | 'resolved'>('all');
 
   useEffect(() => {
-    // Safety timeout to prevent stuck loading screen
-    const timeoutId = setTimeout(() => {
+    if (user && isAdminUser) {
+      refreshData().finally(() => setLoading(false));
+    } else if (!authLoading) {
       setLoading(false);
-    }, 10000);
+    }
+  }, [user, isAdminUser, authLoading]);
 
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      clearTimeout(timeoutId);
-      try {
-        setUser(user);
-        if (user) {
-          let isDbAdmin = false;
-          try {
-            const adminDoc = await getDoc(doc(db, 'admins', user.uid));
-            isDbAdmin = adminDoc.exists();
-          } catch (e) {
-            console.error("Admin check failed", e);
-          }
-
-          const isHardcodedAdmin = user.email?.trim().toLowerCase() === 'dhandesaurav37@gmail.com';
-          
-          if (isDbAdmin || isHardcodedAdmin) {
-            setIsAdminUser(true);
-            await refreshData();
-          } else {
-            setIsAdminUser(false);
-          }
-        } else {
-          setIsAdminUser(false);
-        }
-      } catch (err) {
-        console.error("Auth state change processing failed", err);
-      } finally {
-        setLoading(false);
-      }
-    });
-    return () => {
-      unsubscribe();
-      clearTimeout(timeoutId);
-    };
-  }, []);
-
-  const refreshData = async () => {
+  const refreshData = async (force = false) => {
     try {
-      const [c, t, e, l, ab, a, live, jobs] = await Promise.all([
-        storage.get<Course>(STORAGE_KEYS.COURSES),
-        storage.get<Testimonial>(STORAGE_KEYS.TESTIMONIALS),
-        storage.get<Enquiry>(STORAGE_KEYS.ENQUIRIES),
-        storage.get<LandingPageSection>(STORAGE_KEYS.LANDING_SECTIONS),
-        storage.get<LandingPageSection>(STORAGE_KEYS.ABOUT_SECTIONS),
-        storage.get<Advertisement>(STORAGE_KEYS.ADS),
+      const [t, e, l, ab, a, live, jobs, cvs] = await Promise.all([
+        storage.get<Testimonial>(STORAGE_KEYS.TESTIMONIALS, force),
+        storage.get<Enquiry>(STORAGE_KEYS.ENQUIRIES, force),
+        storage.get<LandingPageSection>(STORAGE_KEYS.LANDING_SECTIONS, force),
+        storage.get<LandingPageSection>(STORAGE_KEYS.ABOUT_SECTIONS, force),
+        storage.get<Advertisement>(STORAGE_KEYS.ADS, force),
         storage.getSettings(STORAGE_KEYS.LIVE_SESSION),
-        storage.get<JobOpening>(STORAGE_KEYS.JOB_OPENINGS)
+        storage.get<JobOpening>(STORAGE_KEYS.JOB_OPENINGS, force),
+        storage.get<Course>(STORAGE_KEYS.COURSES, force)
       ]);
 
-      setCourses(c);
       setTestimonials(t);
       setEnquiries(e);
       setLandingSections(l.sort((a, b) => a.order - b.order));
       setAboutSections(ab.sort((a, b) => a.order - b.order));
       setAds(a.sort((a, b) => a.order - b.order));
       setJobOpenings(jobs);
+      setCourses(cvs);
       
       if (live) setLiveSession(live as any);
     } catch (err) {
       console.error("Failed to refresh data", err);
     }
-  };
-
-  const handleLogin = async () => {
-    const provider = new GoogleAuthProvider();
-    try {
-      await signInWithPopup(auth, provider);
-    } catch (error: any) {
-      console.error("Login failed", error);
-      if (error.code === 'auth/popup-blocked') {
-        alert("Sign-in popup was blocked by your browser. Please allow popups for this site and try again.");
-      } else {
-        alert(`Login failed: ${error.message}. Please try again.`);
-      }
-    }
-  };
-
-  const handleLogout = async () => {
-    await signOut(auth);
   };
 
   const handleDelete = async (id: string, type: string) => {
@@ -130,6 +79,8 @@ export default function Admin() {
       storageKey = STORAGE_KEYS.ABOUT_SECTIONS;
     } else if (type === 'ads') {
       storageKey = STORAGE_KEYS.ADS;
+    } else if (type === 'courses') {
+      storageKey = STORAGE_KEYS.COURSES;
     } else {
       storageKey = STORAGE_KEYS[type.toUpperCase() as keyof typeof STORAGE_KEYS];
     }
@@ -137,7 +88,16 @@ export default function Admin() {
     if (storageKey) {
       try {
         await storage.deleteItem(storageKey, id);
-        await refreshData();
+        
+        // Use local state updates instead of full refreshData for better speed
+        if (type === 'testimonials') setTestimonials(prev => prev.filter(i => i.id !== id));
+        else if (type === 'enquiries') setEnquiries(prev => prev.filter(i => i.id !== id));
+        else if (type === 'landing') setLandingSections(prev => prev.filter(i => i.id !== id));
+        else if (type === 'about') setAboutSections(prev => prev.filter(i => i.id !== id));
+        else if (type === 'ads') setAds(prev => prev.filter(i => i.id !== id));
+        else if (type === 'careers') setJobOpenings(prev => prev.filter(i => i.id !== id));
+        else if (type === 'courses') setCourses(prev => prev.filter(i => i.id !== id));
+
         setShowDeleteConfirm(null);
       } catch (e: any) {
         console.error(e);
@@ -182,7 +142,13 @@ export default function Admin() {
 
     const updated = { ...section, isVisible: !section.isVisible };
     await storage.saveItem(storageKey, id, updated);
-    await refreshData();
+    
+    // Snappy UI: Update local state immediately
+    if (isAbout) {
+      setAboutSections(prev => prev.map(s => s.id === id ? updated : s));
+    } else {
+      setLandingSections(prev => prev.map(s => s.id === id ? updated : s));
+    }
   };
 
   const handleUpdateEnquiry = async (id: string, updates: Partial<Enquiry>) => {
@@ -233,29 +199,29 @@ export default function Admin() {
            initial={{ opacity: 0, y: 20 }}
            animate={{ opacity: 1, y: 0 }}
            transition={{ duration: 0.8 }}
-           className="w-full max-w-xl mx-auto premium-card p-12 md:p-20 text-center relative bg-black/40 backdrop-blur-3xl border-white/5 group"
+           className="w-full max-w-xl mx-auto premium-card p-10 md:p-14 text-center relative bg-subtle/40 backdrop-blur-3xl border-premium-border/50 group"
         >
           <div className="absolute inset-0 bg-premium-grid opacity-5 pointer-events-none"></div>
           
           <motion.div 
             initial={{ scale: 0.8, rotate: -10 }}
             animate={{ scale: 1, rotate: 0 }}
-            className="w-24 h-24 bg-accent/10 border border-accent/20 rounded-3xl flex items-center justify-center mb-10 mx-auto relative group-hover:border-accent/40 transition-all duration-500 shadow-[0_0_50px_rgba(234,179,8,0.1)]"
+            className="w-24 h-24 bg-accent/10 border border-accent/20 rounded-3xl flex items-center justify-center mb-10 mx-auto relative group-hover:border-accent/40 transition-all duration-500 shadow-[0_0_50px_rgba(34,197,94,0.1)]"
           >
             <div className="absolute inset-0 bg-accent/20 rounded-3xl blur-xl group-hover:blur-2xl transition-all" />
             <Lock className="w-10 h-10 text-accent relative z-10" />
           </motion.div>
 
-          <h1 className="text-5xl md:text-6xl font-display font-black text-white mb-4 tracking-tight uppercase italic flex items-center justify-center">
-            TRADE<span className="text-accent ml-2">POOL</span>
+          <h1 className="text-4xl md:text-5xl font-display font-black text-text mb-4 tracking-tight uppercase italic flex items-center justify-center">
+            TRADE<span className="text-pool-green ml-2">POOL</span>
           </h1>
           <div className="text-[10px] font-black text-accent uppercase tracking-[0.5em] mb-12 opacity-80 italic">
             Institutional Control Unit
           </div>
 
           <div className="space-y-8">
-            <div className="p-8 bg-white/5 border border-white/10 rounded-2xl text-left backdrop-blur-sm group-hover:border-white/20 transition-all duration-500">
-              <p className="text-gray-400 text-lg font-body leading-relaxed italic">
+            <div className="p-8 bg-subtle border border-premium-border/50 rounded-2xl text-left backdrop-blur-sm group-hover:border-accent/40 transition-all duration-500">
+              <p className="text-text-muted text-lg font-body leading-relaxed italic">
                 {user 
                   ? 'Your current credentials do not have administrative clearance. Switch nodes or connect with the network architect.' 
                   : 'Welcome back, Mentor. Initialize your intelligence session with your registered Google identity.'
@@ -265,7 +231,7 @@ export default function Admin() {
             
             <button
               onClick={user ? handleLogout : handleLogin}
-              className="w-full bg-accent text-primary py-6 rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:bg-white hover:scale-[1.02] active:scale-95 transition-all shadow-[0_0_40px_rgba(234,179,8,0.15)] flex items-center justify-center space-x-4 group"
+              className="w-full bg-accent text-primary py-6 rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:bg-text hover:text-primary hover:scale-[1.02] active:scale-95 transition-all shadow-[0_0_40px_rgba(34,197,94,0.15)] flex items-center justify-center space-x-4 group"
             >
               {user ? (
                 <>
@@ -274,7 +240,7 @@ export default function Admin() {
                 </>
               ) : (
                 <>
-                  <div className="w-8 h-8 md:w-10 md:h-10 bg-white rounded-full flex items-center justify-center shadow-lg border border-black/5">
+                  <div className="w-8 h-8 md:w-10 md:h-10 bg-text rounded-full flex items-center justify-center shadow-lg border border-premium-border/50">
                     <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="Google" className="w-5 h-5" />
                   </div>
                   <span>Initialize Portal</span>
@@ -283,7 +249,7 @@ export default function Admin() {
             </button>
 
             {!user && (
-              <p className="text-[9px] text-gray-600 font-black uppercase tracking-[0.3em] flex items-center justify-center italic opacity-60">
+              <p className="text-[9px] text-text-muted/60 font-black uppercase tracking-[0.3em] flex items-center justify-center italic opacity-60">
                  Shielded by High-Level Encryption Protocol
               </p>
             )}
@@ -291,79 +257,88 @@ export default function Admin() {
         </motion.div>
 
         {/* Decorative elements */}
-        <div className="fixed bottom-12 left-12 text-white/10 text-[9px] font-black tracking-[0.4em] hidden lg:block uppercase italic">
+        <div className="fixed bottom-12 left-12 text-text/10 text-[9px] font-black tracking-[0.4em] hidden lg:block uppercase italic">
           SECURE_AUTH_NODE // SYNC_STABLE_V2
         </div>
-        <div className="fixed bottom-12 right-12 text-white/10 text-[9px] font-black tracking-[0.4em] hidden lg:block uppercase italic">
+        <div className="fixed bottom-12 right-12 text-text/10 text-[9px] font-black tracking-[0.4em] hidden lg:block uppercase italic">
           © 2025 TRADEPOOL COLLECTIVE
         </div>
       </div>
     );
   }
 
-  return (    <div className="min-h-screen bg-primary flex flex-col md:flex-row text-white">
+  const getLevelStyles = (level?: string) => {
+    const l = level?.toUpperCase();
+    if (l === 'BEGINNER') return 'bg-green-500/10 text-green-400 border-green-500/20';
+    if (l === 'INTERMEDIATE') return 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20';
+    return 'bg-red-500/10 text-red-500 border-red-500/20 shadow-[0_0_15px_rgba(239,68,68,0.1)]';
+  };
+
+  return (
+    <div className="min-h-[calc(100vh-107px)] md:h-[calc(100vh-107px)] bg-primary flex flex-col md:flex-row text-text overflow-x-hidden md:overflow-hidden relative">
       <div className="absolute inset-0 bg-premium-grid opacity-10 pointer-events-none"></div>
       
-      {/* Sidebar */}
-      <aside className="w-full md:w-80 bg-black/40 backdrop-blur-3xl border-r border-white/10 flex flex-col relative z-20">
-        <div className="p-10 border-b border-white/10 flex items-center justify-between">
-          <div className="flex items-center space-x-4">
-             <div className="w-12 h-12 bg-white/5 border border-white/10 rounded-2xl flex items-center justify-center text-accent shadow-[0_0_20px_rgba(234,179,8,0.1)]">
-                <LayoutDashboard className="w-6 h-6" />
+      {/* Sidebar - Mobile Horizontal / Desktop Vertical */}
+      <aside className="w-full md:w-80 bg-dark-card/40 backdrop-blur-3xl border-b md:border-b-0 md:border-r border-premium-border/50 flex flex-col relative z-20 shrink-0">
+        <div className="p-4 md:p-6 border-b border-premium-border/50 flex items-center justify-between">
+          <div className="flex items-center space-x-3 md:space-x-4">
+             <div className="w-10 h-10 md:w-12 md:h-12 bg-subtle border border-premium-border/50 rounded-xl md:rounded-2xl flex items-center justify-center text-accent shadow-[0_0_20px_rgba(34,197,94,0.1)]">
+                <LayoutDashboard className="w-5 h-5 md:w-6 md:h-6" />
              </div>
              <div className="flex flex-col">
-                <span className="font-display font-black text-white uppercase tracking-tight italic text-xl">CONSOLE</span>
-                <span className="text-[8px] font-black text-gray-600 uppercase tracking-[0.4em] italic">Intelligence Hub</span>
+                <span className="font-display font-black text-text uppercase tracking-tight italic text-lg md:text-xl leading-tight">CONSOLE</span>
+                <span className="text-[7px] md:text-[8px] font-black text-text-muted/60 uppercase tracking-[0.4em] italic leading-tight">Intelligence Hub</span>
              </div>
           </div>
-          <button onClick={handleLogout} className="text-gray-600 hover:text-red-600 transition-all duration-500 hover:scale-110">
+          <button onClick={handleLogout} className="text-text-muted/60 hover:text-red-600 transition-all duration-500 hover:scale-110">
             <LogOut className="w-5 h-5" />
           </button>
         </div>
-
-        <nav className="flex-grow p-6 space-y-3">
-          {(['courses', 'testimonials', 'enquiries', 'landing', 'about', 'careers', 'settings'] as const).map((tab) => (
+        
+        {/* Navigation - Horizontal scroll on mobile */}
+        <nav className="flex md:flex-col overflow-x-auto md:overflow-y-auto p-4 md:p-6 gap-3 md:space-y-3 custom-scrollbar no-scrollbar">
+          {(['testimonials', 'enquiries', 'landing', 'about', 'careers', 'courses', 'settings'] as const).map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
-              className={`w-full flex items-center space-x-5 px-6 py-5 rounded-md font-black text-[11px] uppercase tracking-[0.3em] transition-all italic ${
+              className={`flex-shrink-0 md:w-full flex items-center space-x-3 md:space-x-5 px-4 md:px-6 py-3 md:py-5 rounded-md font-black text-[9px] md:text-[11px] uppercase tracking-[0.2em] md:tracking-[0.3em] transition-all italic whitespace-nowrap ${
                 activeTab === tab 
-                ? 'bg-accent text-primary shadow-[0_0_30px_rgba(234,179,8,0.2)] scale-105' 
-                : 'text-gray-500 hover:bg-white/5 hover:text-white border border-transparent'
+                ? 'bg-accent text-primary shadow-[0_0_30px_rgba(34,197,94,0.2)] md:scale-105' 
+                : 'text-text-muted hover:bg-subtle hover:text-text border border-transparent'
               }`}
             >
-              {tab === 'courses' && <BookOpen className="w-5 h-5" />}
-              {tab === 'testimonials' && <Star className="w-5 h-5" />}
-              {tab === 'enquiries' && <Mail className="w-5 h-5" />}
-              {tab === 'landing' && <Layers className="w-5 h-5" />}
-              {tab === 'about' && <Users className="w-5 h-5" />}
-              {tab === 'careers' && <Briefcase className="w-5 h-5" />}
-              {tab === 'settings' && <SettingsIcon className="w-5 h-5" />}
+              {tab === 'testimonials' && <Star className="w-4 h-4 md:w-5 md:h-5 text-current" />}
+              {tab === 'enquiries' && <Mail className="w-4 h-4 md:w-5 md:h-5 text-current" />}
+              {tab === 'landing' && <Layers className="w-4 h-4 md:w-5 md:h-5 text-current" />}
+              {tab === 'about' && <Users className="w-4 h-4 md:w-5 md:h-5 text-current" />}
+              {tab === 'careers' && <Briefcase className="w-4 h-4 md:w-5 md:h-5 text-current" />}
+              {tab === 'courses' && <BookOpen className="w-4 h-4 md:w-5 md:h-5 text-current" />}
+              {tab === 'settings' && <SettingsIcon className="w-4 h-4 md:w-5 md:h-5 text-current" />}
               <span className="capitalize">{tab === 'landing' ? 'Landing' : tab === 'about' ? 'About' : tab}</span>
             </button>
           ))}
         </nav>
 
-        <div className="p-10 border-t border-white/10">
+        <div className="hidden md:block p-6 border-t border-premium-border/50">
           <div className="flex items-center space-x-3 mb-4">
-             <div className="w-2 h-2 bg-accent rounded-full animate-pulse shadow-[0_0_10px_rgba(234,179,8,0.5)]"></div>
-             <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest italic">Node Stable</span>
+             <div className="w-2 h-2 bg-accent rounded-full animate-pulse shadow-[0_0_10px_rgba(34,197,94,0.5)]"></div>
+             <span className="text-[10px] font-black text-text-muted/80 uppercase tracking-widest italic">Node Stable</span>
           </div>
-          <div className="text-[9px] text-gray-600 font-black uppercase tracking-[0.2em] italic">
+          <div className="text-[9px] text-text-muted/50 font-black uppercase tracking-[0.2em] italic">
             Tradepool Console v2.0 <br /> Last Sync: {new Date().toLocaleTimeString()}
           </div>
         </div>
       </aside>
 
       {/* Main Content */}
-      <main className="flex-grow p-6 md:p-16 overflow-y-auto relative z-10">
-        <header className="flex flex-col md:flex-row md:items-center justify-between gap-8 mb-20 pb-10 border-b border-white/5">
+      <main className="flex-grow p-6 md:p-10 overflow-y-auto custom-scrollbar relative z-10">
+        <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 mb-12 pb-6 border-b border-premium-border/20">
            <div>
               <div className="text-accent text-[9px] font-black uppercase tracking-[0.5em] mb-4 italic flex items-center">
                  <div className="w-8 h-[1px] bg-accent mr-3"></div>
                  Operational Sector
               </div>
-              <h2 className="text-5xl md:text-7xl font-display font-black text-white uppercase italic tracking-tighter leading-none">
+              <h2 className="text-4xl md:text-6xl font-display font-black text-text uppercase italic tracking-tighter leading-none">
                 {activeTab === 'landing' ? 'Landing Page' : activeTab === 'about' ? 'About Page' : activeTab}
               </h2>
            </div>
@@ -371,10 +346,7 @@ export default function Admin() {
            {activeTab !== 'enquiries' && activeTab !== 'settings' && (
              <button
                onClick={() => {
-                 if (activeTab === 'courses') {
-                   setEditingItem(null);
-                   setIsAddingCourse(true);
-                 } else if (activeTab === 'landing' || activeTab === 'about') {
+                 if (activeTab === 'landing' || activeTab === 'about') {
                    setEditingItem({ 
                      id: (activeTab === 'landing' ? 'sec-' : 'about-') + Date.now(), 
                      type: 'hero', 
@@ -389,98 +361,51 @@ export default function Admin() {
                    setShowModal(true);
                  }
                }}
-               className="px-12 py-5 bg-accent text-primary rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:bg-white hover:scale-105 transition-all shadow-[0_0_30px_rgba(234,179,8,0.2)] flex items-center space-x-3 italic"
+               className="w-full md:w-auto px-12 py-5 bg-accent text-primary rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:bg-text hover:text-primary hover:scale-105 transition-all shadow-[0_0_30px_rgba(34,197,94,0.2)] flex items-center justify-center space-x-3 italic"
              >
                <Plus className="w-5 h-5" />
-               <span>Initialize {activeTab === 'courses' ? 'Course' : 'New Node'}</span>
+               <span>Initialize New Node</span>
              </button>
            )}
         </header>
 
-        {isAddingCourse || (activeTab === 'courses' && editingItem && !showModal) ? (
-          <motion.div 
-            initial={{ opacity: 0, scale: 0.98 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="premium-card bg-black/40 backdrop-blur-3xl border-white/10 p-12 md:p-20 mb-16 relative overflow-hidden group"
-          >
-            <div className="absolute inset-0 bg-premium-grid opacity-10 pointer-events-none"></div>
-            <div className="flex items-start justify-between mb-20 relative z-10">
-               <div>
-                  <h3 className="text-4xl font-display font-black text-white uppercase italic tracking-tight leading-none group-hover:text-accent transition-colors">
-                    {editingItem ? 'Decrypt & Edit Internal Course Intel' : 'Initialize New Academy Curriculum'}
-                  </h3>
-                  <p className="text-gray-500 text-[11px] font-black uppercase tracking-[0.3em] mt-6 italic flex items-center">
-                     <MonitorPlay className="w-4 h-4 mr-3 text-accent" />
-                     Configure curriculum parameters, visual guides and intelligence nodes
-                  </p>
-               </div>
-               <button 
-                 onClick={() => { setIsAddingCourse(false); setEditingItem(null); }}
-                 className="p-4 bg-white/5 border border-white/10 rounded-xl hover:bg-accent hover:text-primary hover:border-accent transition-all group"
-               >
-                 <X className="w-6 h-6" />
-               </button>
-            </div>
-
-
-            <CourseForm 
-              initialData={editingItem} 
-              isSaving={isSaving}
-              onSave={async (data) => {
-                if (isSaving) return;
-                setIsSaving(true);
-                try {
-                  const id = (editingItem && editingItem.id) || Date.now().toString();
-                  await storage.saveItem(STORAGE_KEYS.COURSES, id, data);
-                  await refreshData();
-                  setIsAddingCourse(false);
-                  setEditingItem(null);
-                } catch (e) {
-                  console.error(e);
-                  alert("Save failed");
-                } finally {
-                  setIsSaving(false);
-                }
-              }}
-            />
-          </motion.div>
-        ) : (
-          <div className="premium-card bg-black/40 backdrop-blur-3xl border-white/10 rounded-[2rem] shadow-2xl overflow-hidden relative">
+        { (
+          <div className="premium-card bg-dark-card/40 backdrop-blur-3xl border-premium-border/50 rounded-[2rem] shadow-2xl overflow-hidden relative">
             <div className="absolute inset-0 bg-premium-grid opacity-10 pointer-events-none"></div>
             
             <div className="relative z-10">
           {activeTab === 'landing' && (
              <div className="p-10 space-y-12">
                 <div className="flex items-center justify-between">
-                   <h3 className="text-2xl font-display font-black text-white uppercase italic tracking-tighter">Operational <span className="text-accent underline underline-offset-8 decoration-accent/20">Sections</span></h3>
-                   <div className="text-[10px] font-black text-gray-600 uppercase tracking-[0.4em] italic flex items-center">
+                   <h3 className="text-2xl font-display font-black text-text uppercase italic tracking-tighter">Operational <span className="text-accent underline underline-offset-8 decoration-accent/20">Sections</span></h3>
+                   <div className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.4em] italic flex items-center">
                       <MoveVertical className="w-4 h-4 mr-3 text-accent" />
                       Sequence Optimization Active
                    </div>
                 </div>
 
-                <div className="space-y-6">
+                <div className="space-y-4 md:space-y-6">
                    {landingSections.map((section, idx) => (
-                      <div key={section.id} className={`flex items-center p-8 rounded-xl border transition-all duration-500 group ${section.isVisible ? 'bg-white/5 border-white/10 hover:border-accent/40' : 'bg-black/40 border-white/5 opacity-40'}`}>
-                         <div className="flex flex-col space-y-3 mr-8">
-                            <button onClick={() => reorderSection(section.id, 'up')} disabled={idx === 0} className="text-gray-600 hover:text-accent disabled:opacity-0 transition-colors"><ArrowUp className="w-5 h-5" /></button>
-                            <button onClick={() => reorderSection(section.id, 'down')} disabled={idx === landingSections.length - 1} className="text-gray-600 hover:text-accent disabled:opacity-0 transition-colors"><ArrowDown className="w-5 h-5" /></button>
+                      <div key={section.id} className={`flex flex-col md:flex-row md:items-center p-6 md:p-8 rounded-xl border transition-all duration-500 group space-y-4 md:space-y-0 ${section.isVisible ? 'bg-subtle border-premium-border/50 hover:border-accent/40' : 'bg-dark-card/40 border-premium-border/30 opacity-40'}`}>
+                         <div className="flex flex-row md:flex-col space-x-4 md:space-x-0 md:space-y-3 mr-0 md:mr-8 justify-center md:justify-start">
+                            <button onClick={() => reorderSection(section.id, 'up')} disabled={idx === 0} className="text-text-muted/60 hover:text-accent disabled:opacity-0 transition-colors p-2"><ArrowUp className="w-5 h-5" /></button>
+                            <button onClick={() => reorderSection(section.id, 'down')} disabled={idx === landingSections.length - 1} className="text-text-muted/60 hover:text-accent disabled:opacity-0 transition-colors p-2"><ArrowDown className="w-5 h-5" /></button>
                          </div>
-                         <div className="flex-grow">
-                            <div className="flex items-center space-x-4 mb-2">
-                               <span className="px-3 py-1 rounded-md bg-accent/10 border border-accent/20 text-accent text-[9px] font-black uppercase tracking-[0.2em] italic">{section.type}</span>
-                               <h4 className="font-display font-black text-white uppercase italic tracking-tight text-xl group-hover:text-accent transition-colors truncate max-w-sm">{section.title || (section.type === 'stats' ? section.description : 'Untitled Protocol')}</h4>
+                         <div className="flex-grow text-center md:text-left">
+                            <div className="flex flex-col md:flex-row md:items-center md:space-x-4 mb-2 gap-2">
+                               <span className="inline-block self-center md:self-auto px-3 py-1 rounded-md bg-accent/10 border border-accent/20 text-accent text-[9px] font-black uppercase tracking-[0.2em] italic">{section.type}</span>
+                               <h4 className="font-display font-black text-text uppercase italic tracking-tight text-lg md:text-xl group-hover:text-accent transition-colors truncate max-w-[200px] md:max-w-sm mx-auto md:mx-0">{section.title || (section.type === 'stats' ? section.description : 'Untitled Protocol')}</h4>
                             </div>
-                            <div className="text-[9px] text-gray-600 font-black uppercase tracking-[0.3em] italic">Sector ID: {section.id}</div>
+                            <div className="text-[9px] text-text-muted/60 font-black uppercase tracking-[0.3em] italic">Sector ID: {section.id}</div>
                          </div>
-                         <div className="flex items-center space-x-4">
-                            <button onClick={() => toggleVisibility(section.id)} className={`p-3 rounded-xl border border-white/5 transition-all ${section.isVisible ? 'text-accent bg-accent/5 border-accent/20' : 'text-gray-600 hover:bg-white/5'}`}>
+                         <div className="flex items-center justify-center md:justify-end space-x-4">
+                            <button onClick={() => toggleVisibility(section.id)} className={`p-3 rounded-xl border border-premium-border/20 transition-all ${section.isVisible ? 'text-accent bg-accent/5 border-accent/20' : 'text-text-muted/60 hover:bg-subtle'}`}>
                                {section.isVisible ? <Eye className="w-5 h-5" /> : <EyeOff className="w-5 h-5" />}
                             </button>
-                            <button onClick={() => { setEditingItem(section); setShowModal(true); }} className="p-3 text-white/40 hover:text-white hover:bg-white/5 border border-white/5 rounded-xl transition-all">
+                            <button onClick={() => { setEditingItem(section); setShowModal(true); }} className="p-3 text-text-muted/40 hover:text-text hover:bg-subtle border border-premium-border/30 rounded-xl transition-all">
                                <Edit2 className="w-5 h-5" />
                             </button>
-                            <button onClick={() => setShowDeleteConfirm({ id: section.id, type: 'landing' })} className="p-3 text-white/40 hover:text-red-500 hover:bg-red-500/5 border border-white/5 rounded-xl transition-all">
+                            <button onClick={() => setShowDeleteConfirm({ id: section.id, type: 'landing' })} className="p-3 text-text-muted/70 hover:text-red-500 hover:bg-red-500/5 border border-premium-border/30 rounded-xl transition-all">
                                <Trash2 className="w-5 h-5" />
                             </button>
                          </div>
@@ -488,33 +413,33 @@ export default function Admin() {
                    ))}
                 </div>
 
-                <div className="pt-16 border-t border-white/10">
+                <div className="pt-16 border-t border-premium-border/50">
                    <div className="flex items-center justify-between mb-10">
-                      <h3 className="text-2xl font-display font-black text-white uppercase italic tracking-tighter">Broadcast <span className="text-accent underline underline-offset-8 decoration-accent/20">Protocols</span></h3>
+                      <h3 className="text-2xl font-display font-black text-text uppercase italic tracking-tighter">Broadcast <span className="text-accent underline underline-offset-8 decoration-accent/20">Protocols</span></h3>
                       <button 
                         onClick={() => { setEditingItem({ id: 'ad-' + Date.now(), type: 'banner', url: '', redirectLink: '', placement: 'top', isVisible: true, order: 0 }); setShowModal(true); setActiveTab('landing' as any); }} 
-                        className="px-8 py-3 bg-white/5 border border-white/10 rounded-md text-[10px] font-black uppercase tracking-[0.3em] italic text-gray-400 hover:text-accent hover:border-accent transition-all"
+                        className="px-8 py-3 bg-subtle border border-premium-border/50 rounded-md text-[10px] font-black uppercase tracking-[0.3em] italic text-text-muted hover:text-accent hover:border-accent transition-all"
                       >
                          Configure Advertisements
                       </button>
                    </div>
                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                       {ads.map(ad => (
-                         <div key={ad.id} className="p-6 rounded-xl border border-white/10 flex items-center space-x-6 bg-white/5 hover:border-accent/20 transition-all group">
-                            <div className="w-20 h-16 bg-black border border-white/5 rounded-lg flex items-center justify-center overflow-hidden relative">
+                         <div key={ad.id} className="p-6 rounded-xl border border-premium-border/50 flex items-center space-x-6 bg-subtle hover:border-accent/20 transition-all group">
+                            <div className="w-20 h-16 bg-primary border border-premium-border/30 rounded-lg flex items-center justify-center overflow-hidden relative">
                                <div className="absolute inset-0 bg-premium-grid opacity-20"></div>
-                               {ad.type === 'banner' ? <ImageIcon className="w-8 h-8 text-gray-600 group-hover:text-accent transition-colors" /> : <Video className="w-8 h-8 text-gray-600 group-hover:text-accent transition-colors" />}
+                               {ad.type === 'banner' ? <ImageIcon className="w-8 h-8 text-text-muted/60 group-hover:text-accent transition-colors" /> : <Video className="w-8 h-8 text-text-muted/60 group-hover:text-accent transition-colors" />}
                             </div>
                             <div className="flex-grow">
                                <div className="text-[10px] font-black text-accent uppercase tracking-[0.3em] mb-1 italic">{ad.placement} Node</div>
-                               <div className="text-[11px] text-gray-500 font-bold tracking-tight truncate max-w-[180px] italic">{ad.redirectLink}</div>
+                               <div className="text-[11px] text-text-muted font-bold tracking-tight truncate max-w-[180px] italic">{ad.redirectLink}</div>
                             </div>
                             <div className="relative">
-                               <div className={`w-3 h-3 rounded-full ${ad.isVisible ? 'bg-accent shadow-[0_0_15px_rgba(234,179,8,0.5)]' : 'bg-gray-800'}`} />
+                               <div className={`w-3 h-3 rounded-full ${ad.isVisible ? 'bg-accent shadow-[0_0_15px_rgba(34,197,94,0.5)]' : 'bg-subtle'}`} />
                             </div>
                          </div>
                       ))}
-                      {ads.length === 0 && <div className="col-span-2 text-center py-10 bg-white/5 border border-dashed border-white/10 rounded-2xl text-[11px] font-black uppercase tracking-[0.4em] text-gray-600 italic">No broadcast nodes active.</div>}
+                      {ads.length === 0 && <div className="col-span-2 text-center py-10 bg-subtle border border-dashed border-premium-border/30 rounded-2xl text-[11px] font-black uppercase tracking-[0.4em] text-text-muted/60 italic">No broadcast nodes active.</div>}
                    </div>
                 </div>
              </div>
@@ -523,35 +448,35 @@ export default function Admin() {
           {activeTab === 'about' && (
              <div className="p-10 space-y-12">
                 <div className="flex items-center justify-between">
-                   <h3 className="text-2xl font-display font-black text-white uppercase italic tracking-tighter">About <span className="text-accent underline underline-offset-8 decoration-accent/20">Protocols</span></h3>
-                   <div className="text-[10px] font-black text-gray-600 uppercase tracking-[0.4em] italic flex items-center">
+                   <h3 className="text-2xl font-display font-black text-text uppercase italic tracking-tighter">About <span className="text-accent underline underline-offset-8 decoration-accent/20">Protocols</span></h3>
+                   <div className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.4em] italic flex items-center">
                       <Layers className="w-4 h-4 mr-3 text-accent" />
                       Sequence Synchronization
                    </div>
                 </div>
 
-                <div className="space-y-6">
+                <div className="space-y-4 md:space-y-6">
                    {aboutSections.map((section, idx) => (
-                      <div key={section.id} className={`flex items-center p-8 rounded-xl border transition-all duration-500 group ${section.isVisible ? 'bg-white/5 border-white/10 hover:border-accent/40' : 'bg-black/40 border-white/5 opacity-40'}`}>
-                         <div className="flex flex-col space-y-3 mr-8">
-                            <button onClick={() => reorderSection(section.id, 'up', 'about')} disabled={idx === 0} className="text-gray-600 hover:text-accent disabled:opacity-0 transition-colors"><ArrowUp className="w-5 h-5" /></button>
-                            <button onClick={() => reorderSection(section.id, 'down', 'about')} disabled={idx === aboutSections.length - 1} className="text-gray-600 hover:text-accent disabled:opacity-0 transition-colors"><ArrowDown className="w-5 h-5" /></button>
+                      <div key={section.id} className={`flex flex-col md:flex-row md:items-center p-6 md:p-8 rounded-xl border transition-all duration-500 group space-y-4 md:space-y-0 ${section.isVisible ? 'bg-subtle border-premium-border/50 hover:border-accent/40' : 'bg-dark-card/40 border-premium-border/20 opacity-40'}`}>
+                         <div className="flex flex-row md:flex-col space-x-4 md:space-x-0 md:space-y-3 mr-0 md:mr-8 justify-center md:justify-start">
+                            <button onClick={() => reorderSection(section.id, 'up', 'about')} disabled={idx === 0} className="text-text-muted/60 hover:text-accent disabled:opacity-0 transition-colors p-2"><ArrowUp className="w-5 h-5" /></button>
+                            <button onClick={() => reorderSection(section.id, 'down', 'about')} disabled={idx === aboutSections.length - 1} className="text-text-muted/60 hover:text-accent disabled:opacity-0 transition-colors p-2"><ArrowDown className="w-5 h-5" /></button>
                          </div>
-                         <div className="flex-grow">
-                            <div className="flex items-center space-x-4 mb-2">
-                               <span className="px-3 py-1 rounded-md bg-accent/10 border border-accent/20 text-accent text-[9px] font-black uppercase tracking-[0.2em] italic">{section.type}</span>
-                               <h4 className="font-display font-black text-white uppercase italic tracking-tight text-xl group-hover:text-accent transition-colors truncate max-w-sm">{section.title || (section.type === 'stats' ? section.description : 'Untitled Component')}</h4>
+                         <div className="flex-grow text-center md:text-left">
+                            <div className="flex flex-col md:flex-row md:items-center md:space-x-4 mb-2 gap-2">
+                               <span className="inline-block self-center md:self-auto px-3 py-1 rounded-md bg-accent/10 border border-accent/20 text-accent text-[9px] font-black uppercase tracking-[0.2em] italic">{section.type}</span>
+                               <h4 className="font-display font-black text-text uppercase italic tracking-tight text-lg md:text-xl group-hover:text-accent transition-colors truncate max-w-[200px] md:max-w-sm mx-auto md:mx-0">{section.title || (section.type === 'stats' ? section.description : 'Untitled Component')}</h4>
                             </div>
-                            <div className="text-[9px] text-gray-600 font-black uppercase tracking-[0.3em] italic">Structure ID: {section.id}</div>
+                            <div className="text-[9px] text-text-muted/60 font-black uppercase tracking-[0.3em] italic">Structure ID: {section.id}</div>
                          </div>
-                         <div className="flex items-center space-x-4">
-                            <button onClick={() => toggleVisibility(section.id, 'about')} className={`p-3 rounded-xl border border-white/5 transition-all ${section.isVisible ? 'text-accent bg-accent/5 border-accent/20' : 'text-gray-600 hover:bg-white/5'}`}>
+                         <div className="flex items-center justify-center md:justify-end space-x-4">
+                            <button onClick={() => toggleVisibility(section.id, 'about')} className={`p-3 rounded-xl border border-premium-border/20 transition-all ${section.isVisible ? 'text-accent bg-accent/5 border-accent/20' : 'text-text-muted/60 hover:bg-subtle'}`}>
                                {section.isVisible ? <Eye className="w-5 h-5" /> : <EyeOff className="w-5 h-5" />}
                             </button>
-                            <button onClick={() => { setEditingItem(section); setShowModal(true); }} className="p-3 text-white/40 hover:text-white hover:bg-white/5 border border-white/5 rounded-xl transition-all">
+                            <button onClick={() => { setEditingItem(section); setShowModal(true); }} className="p-3 text-text-muted/40 hover:text-text hover:bg-subtle border border-premium-border/30 rounded-xl transition-all">
                                <Edit2 className="w-5 h-5" />
                             </button>
-                            <button onClick={() => setShowDeleteConfirm({ id: section.id, type: 'about' })} className="p-3 text-white/40 hover:text-red-500 hover:bg-red-500/5 border border-white/5 rounded-xl transition-all">
+                            <button onClick={() => setShowDeleteConfirm({ id: section.id, type: 'about' })} className="p-3 text-text-muted/40 hover:text-red-500 hover:bg-red-500/5 border border-premium-border/30 rounded-xl transition-all">
                                <Trash2 className="w-5 h-5" />
                             </button>
                          </div>
@@ -561,20 +486,22 @@ export default function Admin() {
              </div>
           )}
 
+
+
           {activeTab === 'settings' && (
-            <div className="p-10 md:p-16 space-y-16">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-10 premium-card p-12 bg-black/40 border-accent/20 relative overflow-hidden group">
+            <div className="p-6 md:p-10 space-y-8">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 premium-card p-8 bg-subtle/40 border-accent/20 relative overflow-hidden group">
                  <div className="absolute inset-0 bg-premium-grid opacity-10 pointer-events-none"></div>
                  <div className="space-y-4 relative z-10">
                     <div className="text-[9px] font-black text-accent uppercase tracking-[0.5em] italic flex items-center mb-2">
                        <div className="w-8 h-[1px] bg-accent mr-3"></div>
                        Main-Net Presence
                     </div>
-                    <h4 className="text-4xl font-display font-black text-white uppercase italic tracking-tight leading-none group-hover:text-accent transition-colors flex items-center">
-                      <Radio className={`w-8 h-8 mr-4 ${liveSession.active ? 'text-red-600 animate-pulse' : 'text-gray-600'}`} />
+                    <h4 className="text-3xl font-display font-black text-text uppercase italic tracking-tight leading-none group-hover:text-accent transition-colors flex items-center">
+                      <Radio className={`w-8 h-8 mr-4 ${liveSession.active ? 'text-red-600 animate-pulse' : 'text-text-muted/60'}`} />
                       Live Network Broadcast
                     </h4>
-                    <p className="text-gray-500 text-lg font-body italic leading-relaxed max-w-xl">Initialize global synchronization protocols across the entire architecture. Real-time metrics will be prioritized.</p>
+                    <p className="text-text-muted/60 text-lg font-body italic leading-relaxed max-w-xl">Initialize global synchronization protocols across the entire architecture. Real-time metrics will be prioritized.</p>
                  </div>
                  <button 
                    onClick={async () => {
@@ -585,7 +512,7 @@ export default function Admin() {
                    className={`px-16 py-6 rounded-md text-[11px] font-black uppercase tracking-[0.4em] transition-all relative z-10 italic overflow-hidden group ${
                      liveSession.active 
                      ? 'bg-red-600 text-white shadow-[0_0_40px_rgba(220,38,38,0.3)] scale-105' 
-                     : 'bg-accent text-primary hover:bg-white shadow-[0_0_30px_rgba(234,179,8,0.2)]'
+                     : 'bg-accent text-primary hover:bg-text hover:text-primary transition-all shadow-[0_0_30px_rgba(34,197,94,0.2)]'
                    }`}
                  >
                    <span className="relative z-10">{liveSession.active ? 'TERMINATE_LIVE' : 'INITIALIZE_LIVE'}</span>
@@ -594,7 +521,7 @@ export default function Admin() {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
                 <div className="space-y-4">
-                   <label className="text-[10px] font-black text-gray-500 uppercase tracking-[0.4em] italic flex items-center">
+                   <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.4em] italic flex items-center">
                      <LinkIcon className="w-4 h-4 mr-3 text-accent" />
                      Broadcast Endpoint (SSL)
                    </label>
@@ -605,12 +532,12 @@ export default function Admin() {
                        setLiveSession(updated);
                        await storage.saveSettings(STORAGE_KEYS.LIVE_SESSION, updated);
                      }}
-                     className="w-full bg-white/5 border border-white/10 rounded-md px-8 py-6 focus:border-accent text-white outline-none font-mono text-sm transition-all focus:bg-white/10" 
+                     className="w-full bg-subtle border border-premium-border rounded-md px-8 py-6 focus:border-accent text-text outline-none font-mono text-sm transition-all focus:bg-subtle/20" 
                      placeholder="https://secure.stream.protocol/..."
                    />
                 </div>
                 <div className="space-y-4">
-                   <label className="text-[10px] font-black text-gray-500 uppercase tracking-[0.4em] italic flex items-center">
+                   <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.4em] italic flex items-center">
                      <MonitorPlay className="w-4 h-4 mr-3 text-accent" />
                      Protocol Identifier (Topic)
                    </label>
@@ -621,7 +548,7 @@ export default function Admin() {
                        setLiveSession(updated);
                        await storage.saveSettings(STORAGE_KEYS.LIVE_SESSION, updated);
                      }}
-                     className="w-full bg-white/5 border border-white/10 rounded-md px-8 py-6 focus:border-accent text-white outline-none font-display font-black uppercase italic tracking-widest transition-all focus:bg-white/10" 
+                     className="w-full bg-subtle border border-premium-border rounded-md px-8 py-6 focus:border-accent text-text outline-none font-display font-black uppercase italic tracking-widest transition-all focus:bg-subtle/20" 
                      placeholder="INTELLIGENCE_SESSION_NIFTY50"
                    />
                 </div>
@@ -633,7 +560,7 @@ export default function Admin() {
                     <Lock className="w-6 h-6" />
                  </div>
                  <div className="relative z-10">
-                    <h5 className="font-display font-black text-white uppercase italic tracking-wider mb-2 text-xl">Governance Protocol Note</h5>
+                    <h5 className="font-display font-black text-text uppercase italic tracking-wider mb-2 text-xl">Governance Protocol Note</h5>
                     <p className="text-gray-500 text-lg font-body italic leading-relaxed">
                       Ensure your broadcast nodes are restricted for authorized intelligence personnel only. 
                       Activating "LIVE" status will trigger a system-wide interrupt for all active nodes.
@@ -643,125 +570,106 @@ export default function Admin() {
             </div>
           )}
 
-          {activeTab === 'courses' && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-white/5 border-b border-white/10">
-                    <th className="px-10 py-8 text-[11px] font-black text-gray-400 uppercase tracking-[0.3em] italic">Intelligence Node</th>
-                    <th className="px-10 py-8 text-[11px] font-black text-gray-400 uppercase tracking-[0.3em] italic text-center">Depth</th>
-                    <th className="px-10 py-8 text-[11px] font-black text-gray-400 uppercase tracking-[0.3em] italic text-center">Protocol Cost</th>
-                    <th className="px-10 py-8 text-[11px] font-black text-gray-400 uppercase tracking-[0.3em] italic text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/5">
-                  {courses.map((course) => (
-                    <tr key={course.id} className="hover:bg-white/5 transition-all duration-300 group">
-                      <td className="px-10 py-8">
-                        <div className="font-display font-black text-white uppercase italic text-lg tracking-tight group-hover:text-accent transition-colors">{course.title}</div>
-                        <div className="text-[10px] text-gray-500 font-bold uppercase tracking-widest mt-1 italic">{course.duration} Duration</div>
-                      </td>
-                      <td className="px-10 py-8 text-center">
-                        <span className="px-4 py-1.5 rounded-md bg-white/5 border border-white/10 text-accent text-[9px] font-black uppercase tracking-[0.2em] italic">
-                          {course.level}
-                        </span>
-                      </td>
-                      <td className="px-10 py-8 text-center font-display font-black text-white uppercase italic">{course.price}</td>
-                      <td className="px-10 py-8 text-right">
-                         <div className="flex justify-end space-x-3">
-                           <button
-                             onClick={() => {
-                               setEditingItem(course);
-                               setIsAddingCourse(false);
-                             }}
-                             className="p-3 text-white/40 hover:text-accent hover:bg-white/5 rounded-xl transition-all"
-                           >
-                             <Edit2 className="w-4 h-4" />
-                           </button>
-                           <button
-                             onClick={() => setShowDeleteConfirm({ id: course.id, type: 'courses' })}
-                             className="p-3 text-white/40 hover:text-red-500 hover:bg-red-500/5 rounded-xl transition-all"
-                           >
-                             <Trash2 className="w-4 h-4" />
-                           </button>
-                         </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
 
           {activeTab === 'testimonials' && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left">
-                <thead>
-                  <tr className="bg-white/5 border-b border-white/10">
-                    <th className="px-10 py-8 text-[11px] font-black text-gray-400 uppercase tracking-[0.3em] italic">Intelligence Provider</th>
-                    <th className="px-10 py-8 text-[11px] font-black text-gray-400 uppercase tracking-[0.3em] italic">Data Sample</th>
-                    <th className="px-10 py-8 text-[11px] font-black text-gray-400 uppercase tracking-[0.3em] italic text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/5">
-                  {testimonials.map((t) => (
-                    <tr key={t.id} className="hover:bg-white/5 transition-all duration-300 group">
-                      <td className="px-10 py-8">
-                        <div className="font-display font-black text-white uppercase italic text-lg tracking-tight group-hover:text-accent transition-colors">{t.name}</div>
-                        <div className="text-[10px] text-gray-500 font-bold uppercase tracking-widest mt-1 italic">{t.location}</div>
-                      </td>
-                      <td className="px-10 py-8">
-                        <p className="text-gray-400 text-sm italic font-body max-w-md line-clamp-1 opacity-60">"{t.review}"</p>
-                      </td>
-                      <td className="px-10 py-8 text-right">
-                         <div className="flex justify-end space-x-3">
-                           <button
-                             onClick={() => {
-                               setEditingItem(t);
-                               setShowModal(true);
-                             }}
-                             className="p-3 text-white/40 hover:text-accent hover:bg-white/5 rounded-xl transition-all"
-                           >
-                             <Edit2 className="w-4 h-4" />
-                           </button>
-                           <button onClick={() => setShowDeleteConfirm({ id: t.id, type: 'testimonials' })} className="p-3 text-white/40 hover:text-red-500 hover:bg-red-500/5 rounded-xl transition-all">
-                             <Trash2 className="w-4 h-4" />
-                           </button>
-                         </div>
-                      </td>
+            <div className="">
+              {/* Desktop Table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left">
+                  <thead>
+                    <tr className="bg-subtle border-b border-premium-border/50">
+                      <th className="px-10 py-8 text-[11px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic">Intelligence Provider</th>
+                      <th className="px-10 py-8 text-[11px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic">Data Sample</th>
+                      <th className="px-10 py-8 text-[11px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic text-right">Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-premium-border/20">
+                    {testimonials.map((t) => (
+                      <tr key={t.id} className="hover:bg-subtle/50 transition-all duration-300 group">
+                        <td className="px-10 py-8">
+                          <div className="font-display font-black text-text uppercase italic text-lg tracking-tight group-hover:text-accent transition-colors">{t.name}</div>
+                          <div className="text-[10px] text-text-muted/60 font-bold uppercase tracking-widest mt-1 italic">{t.location}</div>
+                        </td>
+                        <td className="px-10 py-8">
+                          <p className="text-text-muted/60 text-sm italic font-body max-w-md line-clamp-1 opacity-60">"{t.review}"</p>
+                        </td>
+                        <td className="px-10 py-8 text-right">
+                           <div className="flex justify-end space-x-3">
+                             <button
+                               onClick={() => {
+                                 setEditingItem(t);
+                                 setShowModal(true);
+                               }}
+                               className="p-3 text-text-muted/40 hover:text-accent hover:bg-subtle/20 rounded-xl transition-all"
+                             >
+                               <Edit2 className="w-4 h-4" />
+                             </button>
+                             <button onClick={() => setShowDeleteConfirm({ id: t.id, type: 'testimonials' })} className="p-3 text-text-muted/40 hover:text-red-500 hover:bg-red-500/5 rounded-xl transition-all">
+                               <Trash2 className="w-4 h-4" />
+                             </button>
+                           </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile Cards */}
+              <div className="md:hidden space-y-4 p-4">
+                {testimonials.map((t) => (
+                  <div key={t.id} className="bg-subtle/40 border border-premium-border/50 rounded-xl p-6 space-y-4">
+                    <div>
+                      <div className="font-display font-black text-text uppercase italic text-lg tracking-tight">{t.name}</div>
+                      <div className="text-[10px] text-text-muted/60 font-bold uppercase tracking-widest italic">{t.location}</div>
+                    </div>
+                    <p className="text-text-muted/70 text-sm italic font-body">"{t.review}"</p>
+                    <div className="flex justify-end space-x-3 pt-2 border-t border-premium-border/20">
+                      <button
+                        onClick={() => {
+                          setEditingItem(t);
+                          setShowModal(true);
+                        }}
+                        className="p-3 text-text-muted/60 hover:text-accent bg-background/20 rounded-xl"
+                      >
+                        <Edit2 className="w-4 h-4" />
+                      </button>
+                      <button onClick={() => setShowDeleteConfirm({ id: t.id, type: 'testimonials' })} className="p-3 text-text-muted/60 hover:text-red-500 bg-background/20 rounded-xl">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
           {activeTab === 'enquiries' && (
             <div className="p-10 space-y-10">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-8">
                 <div className="relative flex-grow max-w-xl">
-                  <Search className="absolute left-5 top-1/2 -translate-y-1/2 w-4 h-4 text-white/30" />
+                  <Search className="absolute left-5 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted/60" />
                   <input
                     type="text"
                     placeholder="Search by intelligence source..."
                     value={enquirySearch}
                     onChange={(e) => setEnquirySearch(e.target.value)}
-                    className="w-full bg-white/5 border border-white/10 rounded-2xl pl-14 pr-6 py-4 text-sm text-white focus:border-accent outline-none font-medium backdrop-blur-xl transition-all placeholder:text-white/20"
+                    className="w-full bg-subtle border border-premium-border/50 rounded-2xl pl-14 pr-6 py-4 text-sm text-text focus:border-accent outline-none font-medium backdrop-blur-xl transition-all placeholder:text-text-muted/40"
                   />
                 </div>
                 <div className="flex items-center space-x-4">
-                   <div className="flex items-center space-x-2 text-[10px] font-black text-white/40 uppercase tracking-[0.2em] italic">
+                   <div className="flex items-center space-x-2 text-[10px] font-black text-text-muted/70 uppercase tracking-[0.2em] italic">
                      <Filter className="w-3 h-3" />
                      <span>Filter Status:</span>
                    </div>
                    <select
                      value={enquiryStatusFilter}
                      onChange={(e) => setEnquiryStatusFilter(e.target.value as any)}
-                     className="bg-white/5 border border-white/10 rounded-xl px-6 py-3 text-[11px] font-black text-white outline-none focus:border-accent backdrop-blur-xl uppercase tracking-widest cursor-pointer"
+                     className="bg-subtle border border-premium-border/50 rounded-xl px-6 py-3 text-[11px] font-black text-text outline-none focus:border-accent backdrop-blur-xl uppercase tracking-widest cursor-pointer"
                    >
-                     <option value="all" className="bg-neutral-900">All Enquiries</option>
-                     <option value="new" className="bg-neutral-900">New</option>
-                     <option value="contacted" className="bg-neutral-900">Contacted</option>
-                     <option value="resolved" className="bg-neutral-900">Resolved</option>
+                     <option value="all" className="bg-primary text-text">All Enquiries</option>
+                     <option value="new" className="bg-primary text-text">New</option>
+                     <option value="contacted" className="bg-primary text-text">Contacted</option>
+                     <option value="resolved" className="bg-primary text-text">Resolved</option>
                    </select>
                 </div>
               </div>
@@ -778,16 +686,15 @@ export default function Admin() {
                   })
                   .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
                   .map((e) => (
-                    <div key={e.id} className="premium-card bg-white/5 backdrop-blur-2xl border-white/10 p-10 rounded-[2.5rem] hover:bg-white/[0.07] transition-all group relative overflow-hidden">
+                    <div key={e.id} className="premium-card bg-subtle backdrop-blur-2xl border border-premium-border/50 p-10 rounded-[2.5rem] hover:bg-subtle/70 transition-all group relative overflow-hidden">
                       <div className="absolute top-0 right-0 w-64 h-64 bg-accent/5 rounded-full blur-[100px] pointer-events-none group-hover:bg-accent/10 transition-colors"></div>
-                      
-                      <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-10 relative">
-                        <div className="flex-grow space-y-6">
-                          <div className="flex items-start justify-between">
+                                             <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6 md:gap-10 relative">
+                        <div className="flex-grow space-y-4 md:space-y-6">
+                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                             <div>
-                              <div className="flex items-center space-x-4 mb-2">
-                                <h4 className="text-2xl font-display font-black text-white italic tracking-tight">{e.name}</h4>
-                                <span className={`px-3 py-1 rounded-lg text-[9px] font-black uppercase tracking-[0.2em] italic ${
+                              <div className="flex flex-wrap items-center gap-3 mb-2">
+                                <h4 className="text-xl md:text-2xl font-display font-black text-text italic tracking-tight">{e.name}</h4>
+                                <span className={`px-2 py-0.5 rounded-lg text-[8px] font-black uppercase tracking-[0.2em] italic ${
                                   e.status === 'resolved' ? 'bg-green-500/20 text-green-400 border border-green-500/20' :
                                   e.status === 'contacted' ? 'bg-blue-500/20 text-blue-400 border border-blue-500/20' :
                                   'bg-accent/20 text-accent border border-accent/20'
@@ -795,56 +702,57 @@ export default function Admin() {
                                   {e.status || 'new'}
                                 </span>
                               </div>
-                              <div className="text-xs text-white/40 font-bold uppercase tracking-widest flex items-center">
-                                <span className="hover:text-accent transition-colors cursor-pointer">{e.email}</span>
-                                <span className="mx-2 opacity-20">|</span>
+                              <div className="text-[10px] md:text-xs text-text-muted/60 font-bold uppercase tracking-widest flex flex-wrap items-center gap-2">
+                                <span className="hover:text-accent transition-colors cursor-pointer truncate max-w-[200px]">{e.email}</span>
+                                <span className="hidden sm:inline opacity-20">|</span>
                                 <span className="hover:text-accent transition-colors cursor-pointer">{e.phone}</span>
                               </div>
                             </div>
-                            <div className="text-right">
-                               <div className="text-[10px] font-black text-white/20 uppercase tracking-[0.3em] mb-1 italic">Ingested On</div>
-                               <div className="text-xs font-black text-white italic tracking-widest">{new Date(e.date).toLocaleDateString()}</div>
+                            <div className="text-left sm:text-right">
+                               <div className="text-[8px] md:text-[10px] font-black text-text-muted/60 uppercase tracking-[0.3em] mb-1 italic">Ingested On</div>
+                               <div className="text-[10px] md:text-xs font-black text-text italic tracking-widest">{new Date(e.date).toLocaleDateString()}</div>
                             </div>
                           </div>
 
-                          <div className="bg-black/20 rounded-3xl p-8 italic text-white/70 text-lg leading-relaxed border border-white/5 group-hover:text-white transition-colors">
+                          <div className="bg-subtle/40 rounded-2xl md:rounded-3xl p-6 md:p-8 italic text-text-muted/80 text-base md:text-lg leading-relaxed border border-premium-border/20 group-hover:text-text transition-colors">
                              "{e.message}"
                           </div>
 
+
                           <div className="space-y-3">
                              <div className="flex items-center justify-between">
-                               <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.3em] italic flex items-center">
+                               <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic flex items-center">
                                  <MessageSquare className="w-3 h-3 mr-2 text-accent" />
                                  Internal intelligence Note
                                </label>
-                               <span className="text-[9px] font-mono text-white/10 uppercase tracking-widest">{(e.adminNote || '').length} bits</span>
+                               <span className="text-[9px] font-mono text-text-muted/50 uppercase tracking-widest">{(e.adminNote || '').length} bits</span>
                              </div>
                              <textarea
                                 placeholder="Record follow-up intelligence here..."
                                 value={e.adminNote || ''}
                                 onChange={(ev) => handleUpdateEnquiry(e.id, { adminNote: ev.target.value })}
-                                className="w-full bg-white/5 border border-white/10 rounded-2xl px-6 py-4 text-sm focus:border-accent outline-none min-h-[100px] resize-y font-medium text-white placeholder:text-white/10 transition-all hover:bg-white/[0.02]"
+                                className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-6 py-4 text-sm focus:border-accent outline-none min-h-[100px] resize-y font-medium text-text placeholder:text-text-muted/40 transition-all hover:bg-subtle/40"
                              />
                           </div>
                         </div>
 
                         <div className="lg:w-56 flex flex-col space-y-3">
-                           <div className="text-[10px] font-black text-white/20 uppercase tracking-[0.3em] mb-3 italic">Set Classification</div>
+                           <div className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.3em] mb-3 italic">Set Classification</div>
                            <button 
                              onClick={() => handleUpdateEnquiry(e.id, { status: 'new' })}
-                             className={`w-full py-4 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${e.status === 'new' || !e.status ? 'bg-accent text-primary border-accent' : 'bg-white/5 text-white/40 border-white/10 hover:border-accent/40 hover:text-accent'}`}
+                             className={`w-full py-4 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${e.status === 'new' || !e.status ? 'bg-accent text-primary border-accent' : 'bg-subtle text-text-muted/60 border-premium-border/50 hover:border-accent/40 hover:text-accent'}`}
                            >
                              IDENTIFIED
                            </button>
                            <button 
                              onClick={() => handleUpdateEnquiry(e.id, { status: 'contacted' })}
-                             className={`w-full py-4 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${e.status === 'contacted' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white/5 text-white/40 border-white/10 hover:border-blue-500/40 hover:text-blue-400'}`}
+                             className={`w-full py-4 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${e.status === 'contacted' ? 'bg-blue-600 text-white border-blue-600' : 'bg-subtle text-text-muted/60 border-premium-border/50 hover:border-blue-500/40 hover:text-blue-400'}`}
                            >
                              CONTACTED
                            </button>
                            <button 
                              onClick={() => handleUpdateEnquiry(e.id, { status: 'resolved' })}
-                             className={`w-full py-4 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${e.status === 'resolved' ? 'bg-green-600 text-white border-green-600' : 'bg-white/5 text-white/40 border-white/10 hover:border-green-500/40 hover:text-green-400'}`}
+                             className={`w-full py-4 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${e.status === 'resolved' ? 'bg-green-600 text-white border-green-600' : 'bg-subtle text-text-muted/60 border-premium-border/50 hover:border-green-500/40 hover:text-green-400'}`}
                            >
                              RESOLVED
                            </button>
@@ -863,90 +771,299 @@ export default function Admin() {
                     </div>
                   ))}
                 
-                {enquiries.filter(e => {
-                    const matchesSearch = 
-                      e.name.toLowerCase().includes(enquirySearch.toLowerCase()) || 
-                      e.email.toLowerCase().includes(enquirySearch.toLowerCase()) || 
-                      e.message.toLowerCase().includes(enquirySearch.toLowerCase());
-                    const matchesStatus = enquiryStatusFilter === 'all' || e.status === enquiryStatusFilter;
-                    return matchesSearch && matchesStatus;
-                }).length === 0 && (
-                  <div className="text-center py-32 bg-white/5 rounded-[4rem] border border-dashed border-white/10 backdrop-blur-xl">
-                    <div className="w-20 h-20 bg-white/5 rounded-full flex items-center justify-center mx-auto mb-6">
-                      <MessageSquare className="w-10 h-10 text-white/20" />
-                    </div>
-                    <p className="text-white/30 text-xs font-black uppercase tracking-[0.3em] italic">No intelligence matched current parameters.</p>
-                  </div>
-                )}
+                 {enquiries.filter(e => {
+                     const matchesSearch = 
+                       e.name.toLowerCase().includes(enquirySearch.toLowerCase()) || 
+                       e.email.toLowerCase().includes(enquirySearch.toLowerCase()) || 
+                       e.message.toLowerCase().includes(enquirySearch.toLowerCase());
+                     const matchesStatus = enquiryStatusFilter === 'all' || e.status === enquiryStatusFilter;
+                     return matchesSearch && matchesStatus;
+                 }).length === 0 && (
+                   <div className="text-center py-32 bg-subtle rounded-[4rem] border border-dashed border-premium-border/30 backdrop-blur-xl">
+                     <div className="w-20 h-20 bg-subtle rounded-full flex items-center justify-center mx-auto mb-6">
+                       <MessageSquare className="w-10 h-10 text-text-muted/50" />
+                     </div>
+                     <p className="text-text-muted/70 text-xs font-black uppercase tracking-[0.3em] italic">No intelligence matched current parameters.</p>
+                   </div>
+                 )}
               </div>
             </div>
           )}
 
           {activeTab === 'careers' && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-separate border-spacing-0">
-                <thead>
-                  <tr className="bg-white/5 border-b border-white/10">
-                    <th className="px-10 py-8 text-[11px] font-black text-white/30 uppercase tracking-[0.3em] italic border-b border-white/10">Designation</th>
-                    <th className="px-10 py-8 text-[11px] font-black text-white/30 uppercase tracking-[0.3em] italic text-center border-b border-white/10">Operation Center</th>
-                    <th className="px-10 py-8 text-[11px] font-black text-white/30 uppercase tracking-[0.3em] italic text-center border-b border-white/10">Deployment Status</th>
-                    <th className="px-10 py-8 text-[11px] font-black text-white/30 uppercase tracking-[0.3em] italic text-right border-b border-white/10">Command</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/5">
-                  {jobOpenings.map((jo) => (
-                    <tr key={jo.id} className="hover:bg-white/5 transition-all duration-300 group">
-                      <td className="px-10 py-8">
-                        <div className="font-display font-black text-white uppercase italic text-lg tracking-tight group-hover:text-accent transition-colors">{jo.title}</div>
-                        <div className="text-[10px] text-white/40 font-bold uppercase tracking-widest mt-1 italic">{jo.type}</div>
-                      </td>
-                      <td className="px-10 py-8 text-center">
-                        <span className="px-4 py-1.5 rounded-lg bg-accent/10 text-accent text-[10px] font-black uppercase tracking-widest border border-accent/20">
-                          {jo.department}
-                        </span>
-                      </td>
-                      <td className="px-10 py-8 text-center">
-                        <button 
-                          onClick={() => handleUpdateJobOpening(jo.id, { status: jo.status === 'open' ? 'closed' : 'open' })}
-                          className={`px-4 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all border ${
-                            jo.status === 'open' 
-                            ? 'bg-green-500/10 text-green-400 border-green-500/20 hover:bg-green-500/20' 
-                            : 'bg-red-500/10 text-red-400 border-red-500/20 hover:bg-red-500/20'
-                          }`}
-                        >
-                          {jo.status}
-                        </button>
-                      </td>
-                      <td className="px-10 py-8 text-right">
-                         <div className="flex justify-end space-x-3">
-                           <button
-                             onClick={() => {
-                               setEditingItem(jo);
-                               setShowModal(true);
-                             }}
-                             className="p-3 text-white/20 hover:text-accent hover:bg-accent/10 border border-transparent hover:border-accent/20 rounded-xl transition-all"
-                           >
-                             <Edit2 className="w-4 h-4" />
-                           </button>
-                           <button 
-                             onClick={() => setShowDeleteConfirm({ id: jo.id, type: 'careers' })} 
-                             className="p-3 text-white/20 hover:text-red-500 hover:bg-red-500/10 border border-transparent hover:border-red-500/20 rounded-xl transition-all"
-                           >
-                             <Trash2 className="w-4 h-4" />
-                           </button>
-                         </div>
-                      </td>
+            <div className="">
+              {/* Desktop Table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-separate border-spacing-0">
+                  <thead>
+                    <tr className="bg-subtle border-b border-premium-border/50">
+                      <th className="px-10 py-8 text-[11px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic border-b border-premium-border/50">Designation</th>
+                      <th className="px-10 py-8 text-[11px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic text-center border-b border-premium-border/50">Operation Center</th>
+                      <th className="px-10 py-8 text-[11px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic text-center border-b border-premium-border/50">Deployment Status</th>
+                      <th className="px-10 py-8 text-[11px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic text-right border-b border-premium-border/50">Command</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-premium-border/30">
+                    {jobOpenings.map((jo) => (
+                      <tr key={jo.id} className="hover:bg-subtle transition-all duration-300 group">
+                        <td className="px-10 py-8">
+                          <div className="font-display font-black text-text uppercase italic text-lg tracking-tight group-hover:text-accent transition-colors">{jo.title}</div>
+                          <div className="text-[10px] text-text-muted/60 font-bold uppercase tracking-widest mt-1 italic">{jo.type}</div>
+                        </td>
+                        <td className="px-10 py-8 text-center">
+                          <span className="px-4 py-1.5 rounded-lg bg-accent/10 text-accent text-[10px] font-black uppercase tracking-widest border border-accent/20">
+                            {jo.department}
+                          </span>
+                        </td>
+                        <td className="px-10 py-8 text-center">
+                          <button 
+                            onClick={() => handleUpdateJobOpening(jo.id, { status: jo.status === 'open' ? 'closed' : 'open' })}
+                            className={`px-4 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all border ${
+                              jo.status === 'open' 
+                              ? 'bg-green-500/10 text-green-400 border-green-500/20 hover:bg-green-500/20' 
+                              : 'bg-red-500/10 text-red-400 border-red-500/20 hover:bg-red-500/20'
+                            }`}
+                          >
+                            {jo.status}
+                          </button>
+                        </td>
+                        <td className="px-10 py-8 text-right">
+                           <div className="flex justify-end space-x-3">
+                             <button
+                               onClick={() => {
+                                 setEditingItem(jo);
+                                 setShowModal(true);
+                               }}
+                               className="p-3 text-text-muted/40 hover:text-accent hover:bg-accent/10 border border-transparent hover:border-accent/20 rounded-xl transition-all"
+                             >
+                               <Edit2 className="w-4 h-4" />
+                             </button>
+                             <button 
+                               onClick={() => setShowDeleteConfirm({ id: jo.id, type: 'careers' })} 
+                               className="p-3 text-text-muted/40 hover:text-red-500 hover:bg-red-500/10 border border-transparent hover:border-red-500/20 rounded-xl transition-all"
+                             >
+                               <Trash2 className="w-4 h-4" />
+                             </button>
+                           </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile Cards */}
+              <div className="md:hidden space-y-4 p-4">
+                {jobOpenings.map((jo) => (
+                  <div key={jo.id} className="bg-subtle/40 border border-premium-border/50 rounded-xl p-6 space-y-4">
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <div className="font-display font-black text-text uppercase italic text-lg tracking-tight">{jo.title}</div>
+                        <div className="text-[10px] text-text-muted/60 font-bold uppercase tracking-widest italic">{jo.type} • {jo.department}</div>
+                      </div>
+                      <button 
+                        onClick={() => handleUpdateJobOpening(jo.id, { status: jo.status === 'open' ? 'closed' : 'open' })}
+                        className={`px-3 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all border ${
+                          jo.status === 'open' 
+                          ? 'bg-green-500/10 text-green-400 border-green-500/20' 
+                          : 'bg-red-500/10 text-red-400 border-red-500/20'
+                        }`}
+                      >
+                        {jo.status}
+                      </button>
+                    </div>
+                    <div className="flex justify-end space-x-3 pt-2 border-t border-premium-border/20">
+                      <button
+                        onClick={() => {
+                          setEditingItem(jo);
+                          setShowModal(true);
+                        }}
+                        className="p-3 text-text-muted/60 hover:text-accent bg-background/20 rounded-xl"
+                      >
+                        <Edit2 className="w-4 h-4" />
+                      </button>
+                      <button 
+                        onClick={() => setShowDeleteConfirm({ id: jo.id, type: 'careers' })} 
+                        className="p-3 text-text-muted/60 hover:text-red-500 bg-background/20 rounded-xl"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              
               {jobOpenings.length === 0 && (
-                <div className="text-center py-32 bg-white/5 border-t border-white/10 italic">
-                  <p className="text-white/20 text-xs font-black uppercase tracking-widest">No active job listings in the mainframe.</p>
+                <div className="text-center py-20 md:py-32 bg-subtle border-t border-premium-border/50 italic">
+                  <p className="text-text-muted/65 text-xs font-black uppercase tracking-widest">No active job listings.</p>
                 </div>
               )}
             </div>
           )}
+
+          {activeTab === 'courses' && (
+            <div className="space-y-6">
+              <div className="bg-accent/5 border border-accent/20 rounded-2xl p-6 flex gap-4 mb-4">
+                <Info className="w-5 h-5 text-accent shrink-0 mt-1" />
+                <div>
+                   <div className="text-[10px] font-black text-accent uppercase tracking-widest mb-1 italic">Visibility Protocol</div>
+                   <p className="text-[10px] text-gray-400 font-mono leading-relaxed uppercase tracking-tighter">
+                     Tracks in <span className="text-text font-black">DRAFT_MODE</span> are secure and invisible to the public. Toggle status to <span className="text-accent font-black underline">LIVE_TRACK</span> to deploy them to the main tracks matrix.
+                   </p>
+                </div>
+              </div>
+              <div className="">
+                {/* Desktop Table */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left border-separate border-spacing-0">
+                    <thead>
+                      <tr className="bg-subtle border-b border-premium-border/50">
+                        <th className="px-10 py-8 text-[11px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic border-b border-premium-border/50">Course Details</th>
+                        <th className="px-10 py-8 text-[11px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic text-center border-b border-premium-border/50">Level</th>
+                        <th className="px-10 py-8 text-[11px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic text-center border-b border-premium-border/50">Price</th>
+                        <th className="px-10 py-8 text-[11px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic text-center border-b border-premium-border/50">Status</th>
+                        <th className="px-10 py-8 text-[11px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic text-right border-b border-premium-border/50">Command</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-premium-border/30">
+                      {courses.map((course) => (
+                        <tr key={course.id} className="hover:bg-subtle transition-all duration-300 group">
+                          <td className="px-10 py-8">
+                            <div className="flex items-center space-x-4">
+                              <img src={course.thumbnail} alt="" className="w-16 h-10 object-cover rounded-lg border border-premium-border/50" />
+                              <div>
+                                <div className="font-display font-black text-text uppercase italic text-lg tracking-tight group-hover:text-accent transition-colors">{course.title}</div>
+                                <div className="text-[10px] text-text-muted/60 font-bold uppercase tracking-widest mt-1 italic">{course.lessonCount || course.totalLessons || (course.lessons || []).length} Lessons • {course.duration}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-10 py-8 text-center">
+                            <span className={`px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest border ${getLevelStyles(course.level)}`}>
+                              {course.level}
+                            </span>
+                          </td>
+                          <td className="px-10 py-8 text-center font-display font-black text-text">
+                            ₹{course.price}
+                          </td>
+                          <td className="px-10 py-8 text-center">
+                            <button 
+                              onClick={async () => {
+                                const updated = { ...course, isVisible: !(course.isVisible ?? (course as any).published ?? true) };
+                                await storage.saveItem(STORAGE_KEYS.COURSES, course.id, updated);
+                                setCourses(prev => prev.map(c => c.id === course.id ? updated : c));
+                              }}
+                              className={`relative inline-flex items-center gap-3 px-5 py-2.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all duration-300 border shadow-lg ${
+                                (course.isVisible ?? (course as any).published ?? true) 
+                                ? 'bg-accent text-primary border-accent shadow-accent/20 hover:scale-105' 
+                                : 'bg-secondary text-text-muted/60 border-premium-border/50 hover:border-text-muted/40 hover:text-text'
+                              }`}
+                            >
+                              <div className={`w-2 h-2 rounded-full ${(course.isVisible ?? (course as any).published ?? true) ? 'bg-primary animate-pulse' : 'bg-text-muted/30'}`} />
+                              {(course.isVisible ?? (course as any).published ?? true) ? 'LIVE_TRACK' : 'DRAFT_MODE'}
+                            </button>
+                          </td>
+                          <td className="px-10 py-8 text-right">
+                             <div className="flex justify-end space-x-3">
+                               <button
+                                 onClick={async () => {
+                                   setIsSaving(true);
+                                   try {
+                                     const courses = await storage.get<Course>(STORAGE_KEYS.COURSES, true);
+                                     const freshMeta = courses.find(c => c.id === course.id) || course;
+                                     const lessons = await storage.getLessons(freshMeta.id);
+                                     setEditingItem({ ...freshMeta, lessons });
+                                     setShowModal(true);
+                                   } finally {
+                                     setIsSaving(false);
+                                   }
+                                 }}
+                                 className="p-3 text-text-muted/40 hover:text-accent hover:bg-accent/10 border border-transparent hover:border-accent/20 rounded-xl transition-all"
+                               >
+                                 <Edit2 className="w-4 h-4" />
+                               </button>
+                               <button 
+                                 onClick={() => setShowDeleteConfirm({ id: course.id, type: 'courses' })} 
+                                 className="p-3 text-text-muted/40 hover:text-red-500 hover:bg-red-500/10 border border-transparent hover:border-red-500/20 rounded-xl transition-all"
+                               >
+                                 <Trash2 className="w-4 h-4" />
+                               </button>
+                             </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Cards */}
+                <div className="md:hidden space-y-4 p-4">
+                  {courses.map((course) => (
+                    <div key={course.id} className="bg-subtle/40 border border-premium-border/50 rounded-xl p-6 space-y-4">
+                      <div className="flex items-start space-x-4">
+                        <img src={course.thumbnail} alt="" className="w-20 h-14 object-cover rounded-lg border border-premium-border/50 shrink-0" />
+                        <div className="flex-grow min-w-0">
+                          <div className="font-display font-black text-text uppercase italic text-lg tracking-tight truncate">{course.title}</div>
+                          <div className="text-[10px] text-text-muted/60 font-bold uppercase tracking-widest italic">{course.duration} • ₹{course.price}</div>
+                        </div>
+                      </div>
+                      
+                      <div className="flex items-center justify-between">
+                        <span className={`px-3 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border ${getLevelStyles(course.level)}`}>
+                          {course.level}
+                        </span>
+                        <button 
+                          onClick={async () => {
+                            const updated = { ...course, isVisible: !(course.isVisible ?? (course as any).published ?? true) };
+                            await storage.saveItem(STORAGE_KEYS.COURSES, course.id, updated);
+                            setCourses(prev => prev.map(c => c.id === course.id ? updated : c));
+                          }}
+                          className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest border ${
+                            (course.isVisible ?? (course as any).published ?? true) 
+                            ? 'bg-accent text-primary border-accent' 
+                            : 'bg-secondary text-text-muted/60 border-premium-border/50'
+                          }`}
+                        >
+                          {(course.isVisible ?? (course as any).published ?? true) ? 'LIVE' : 'DRAFT'}
+                        </button>
+                      </div>
+
+                      <div className="flex justify-end space-x-3 pt-2 border-t border-premium-border/20">
+                        <button
+                          onClick={async () => {
+                            setIsSaving(true);
+                            try {
+                              const courses = await storage.get<Course>(STORAGE_KEYS.COURSES, true);
+                              const freshMeta = courses.find(c => c.id === course.id) || course;
+                              const lessons = await storage.getLessons(freshMeta.id);
+                              setEditingItem({ ...freshMeta, lessons });
+                              setShowModal(true);
+                            } finally {
+                              setIsSaving(false);
+                            }
+                          }}
+                          className="p-3 text-text-muted/60 hover:text-accent bg-background/20 rounded-xl"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                        <button 
+                          onClick={() => setShowDeleteConfirm({ id: course.id, type: 'courses' })} 
+                          className="p-3 text-text-muted/60 hover:text-red-500 bg-background/20 rounded-xl"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {courses.length === 0 && (
+                  <div className="text-center py-20 md:py-32 bg-subtle border-t border-premium-border/50 italic">
+                    <p className="text-text-muted/65 text-xs font-black uppercase tracking-widest">No tracks available.</p>
+                  </div>
+                )}
+              </div>
+          </div>
+        )}
           </div>
           </div>
         )}
@@ -961,30 +1078,31 @@ export default function Admin() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowModal(false)}
-              className="absolute inset-0 bg-black/95 backdrop-blur-2xl"
+              className="absolute inset-0 bg-primary/95 backdrop-blur-2xl"
             ></motion.div>
             
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 30 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 30 }}
-              className="relative w-full max-w-4xl bg-[#0a0a0a] border border-white/10 rounded-[3rem] p-12 md:p-20 shadow-[0_0_100px_rgba(0,0,0,1)] overflow-y-auto max-h-[95vh] premium-scroll"
+                className="relative w-full max-w-4xl bg-dark-card border border-premium-border/50 rounded-[2.5rem] p-8 md:p-12 shadow-[0_0_100px_rgba(0,0,0,0.4)] overflow-y-auto max-h-[95vh] premium-scroll text-text"
             >
               <button 
                 onClick={() => setShowModal(false)} 
-                className="absolute top-10 right-10 p-4 text-white/20 hover:text-accent hover:bg-white/5 rounded-2xl transition-all"
+                className="absolute top-10 right-10 p-4 text-text-muted/40 hover:text-accent hover:bg-subtle rounded-2xl transition-all"
               >
                 <X className="w-8 h-8" />
               </button>
               
               <div className="mb-14">
                 <div className="text-[10px] font-black text-accent uppercase tracking-[0.4em] mb-4 italic">Command Interface</div>
-                <h3 className="text-5xl font-display font-black text-white italic tracking-tighter">
+                <h3 className="text-5xl font-display font-black text-text italic tracking-tighter">
                   {editingItem ? 'Intelligence' : 'Initialize'} {
-                    activeTab === 'courses' ? 'Curriculum' : 
                     activeTab === 'testimonials' ? 'Validation' : 
                     activeTab === 'landing' ? 'Segment' :
-                    activeTab === 'careers' ? 'Role' : 'Data'
+                    activeTab === 'about' ? 'Section' :
+                    activeTab === 'careers' ? 'Role' : 
+                    activeTab === 'courses' ? 'Track' : 'Data'
                   }
                 </h3>
               </div>
@@ -998,12 +1116,89 @@ export default function Admin() {
                     setIsSaving(true);
                     try {
                       const id = (editingItem && editingItem.id) || Date.now().toString();
-                      await storage.saveItem(STORAGE_KEYS.TESTIMONIALS, id, data);
-                      await refreshData();
+                      const finalData = { ...data, id };
+                      await storage.saveItem(STORAGE_KEYS.TESTIMONIALS, id, finalData);
+                      
+                      setTestimonials(prev => {
+                        const exists = prev.find(t => t.id === id);
+                        if (exists) return prev.map(t => t.id === id ? finalData : t);
+                        return [finalData, ...prev];
+                      });
+
                       setShowModal(false);
                     } catch (e) {
                       console.error(e);
                       alert("Save failed");
+                    } finally {
+                      setIsSaving(false);
+                    }
+                  }}
+                />
+              ) : activeTab === 'courses' ? (
+                <CourseForm
+                  initialData={editingItem}
+                  isSaving={isSaving}
+                  onSave={async (data, shouldClose = true) => {
+                    if (isSaving) return;
+                    setIsSaving(true);
+                    try {
+                      const id = (editingItem && editingItem.id) || Date.now().toString();
+                      const { lessons, ...meta } = data;
+                      // Ensure isVisible and order are set
+                      const courseMeta = { 
+                        ...meta, 
+                        id, 
+                        isVisible: meta.isVisible !== undefined ? meta.isVisible : (meta.published !== undefined ? meta.published : true),
+                        order: meta.order !== undefined ? meta.order : 0,
+                        updatedDate: new Date().toISOString(),
+                        lessonCount: lessons?.length || 0
+                      };
+                      // Cleanup published if it exists to keep doc lean
+                      if ('published' in courseMeta) delete (courseMeta as any).published;
+                      
+                      await storage.saveItem(STORAGE_KEYS.COURSES, id, courseMeta);
+
+                      if (lessons && Array.isArray(lessons)) {
+                        // Ensure all lessons have IDs and orders correctly assigned
+                        const lessonsToSync = lessons.map((lesson, index) => ({
+                          ...lesson,
+                          id: lesson.id && lesson.id !== '' ? lesson.id : `lesson_${Date.now()}_${Math.random().toString(36).substring(2, 7)}_${index}`,
+                          order: lesson.order !== undefined ? lesson.order : index
+                        }));
+
+                        await storage.syncLessons(id, lessonsToSync);
+                        
+                        // Update lists immediately without full refresh
+                        const finalCourse = { ...courseMeta, lessons: lessonsToSync };
+                        setCourses(prev => {
+                          const exists = prev.find(c => c.id === id);
+                          if (exists) return prev.map(c => c.id === id ? finalCourse : c);
+                          return [finalCourse, ...prev];
+                        });
+
+                        if (editingItem?.id === id) {
+                           setEditingItem(finalCourse);
+                        }
+                      } else {
+                        const finalCourse = { ...courseMeta, lessons: [] };
+                        setCourses(prev => {
+                          const exists = prev.find(c => c.id === id);
+                          if (exists) return prev.map(c => c.id === id ? finalCourse : c);
+                          return [finalCourse, ...prev];
+                        });
+                      }
+                      
+                      if (shouldClose) setShowModal(false);
+                    } catch (e: any) {
+                      console.error(e);
+                      let message = "Intelligence Synchronization Failure";
+                      try {
+                        const errData = JSON.parse(e.message);
+                        if (errData.error?.includes('too large') || errData.error?.includes('1,048,576 bytes')) {
+                          message = "Data Overload: Course meta exceeds 1MB. Sub-collection logic active, check lesson contents or images.";
+                        }
+                      } catch (p) {}
+                      alert(message);
                     } finally {
                       setIsSaving(false);
                     }
@@ -1018,8 +1213,15 @@ export default function Admin() {
                     setIsSaving(true);
                     try {
                       const id = (editingItem && editingItem.id) || Date.now().toString();
-                      await storage.saveItem(STORAGE_KEYS.JOB_OPENINGS, id, { ...data, id, postedAt: new Date().toISOString() });
-                      await refreshData();
+                      const finalData = { ...data, id, postedAt: new Date().toISOString() };
+                      await storage.saveItem(STORAGE_KEYS.JOB_OPENINGS, id, finalData);
+                      
+                      setJobOpenings(prev => {
+                        const exists = prev.find(j => j.id === id);
+                        if (exists) return prev.map(j => j.id === id ? finalData : j);
+                        return [finalData, ...prev];
+                      });
+
                       setShowModal(false);
                     } catch (e) {
                       console.error(e);
@@ -1029,7 +1231,7 @@ export default function Admin() {
                     }
                   }}
                 />
-              ) : activeTab === 'landing' ? (
+              ) : (activeTab === 'landing' || activeTab === 'about') ? (
                 editingItem?.id?.startsWith('ad-') ? (
                   <AdvertisementForm
                     initialData={editingItem}
@@ -1040,11 +1242,20 @@ export default function Admin() {
                       try {
                         const id = editingItem.id;
                         await storage.saveItem(STORAGE_KEYS.ADS, id, data);
-                        await refreshData();
+                        
+                        setAds(prev => prev.map(a => a.id === id ? data : a));
+                        
                         setShowModal(false);
-                      } catch (e) {
+                      } catch (e: any) {
                         console.error(e);
-                        alert("Save failed");
+                        let message = "Synchronization Failure";
+                        try {
+                          const errData = JSON.parse(e.message);
+                          if (errData.error?.includes('too large')) {
+                            message = "Data Overload: Image too large (>1MB). Please compress manually or use a smaller asset.";
+                          }
+                        } catch (p) {}
+                        alert(message);
                       } finally {
                         setIsSaving(false);
                       }
@@ -1068,11 +1279,32 @@ export default function Admin() {
                             sectionData.order = sections.length;
                           }
                           await storage.saveItem(storageKey, id, sectionData);
-                          await refreshData();
+                          
+                          if (isAbout) {
+                            setAboutSections(prev => {
+                              const exists = prev.find(s => s.id === id);
+                              if (exists) return prev.map(s => s.id === id ? sectionData : s);
+                              return [...prev, sectionData].sort((a, b) => a.order - b.order);
+                            });
+                          } else {
+                            setLandingSections(prev => {
+                              const exists = prev.find(s => s.id === id);
+                              if (exists) return prev.map(s => s.id === id ? sectionData : s);
+                              return [...prev, sectionData].sort((a, b) => a.order - b.order);
+                            });
+                          }
+
                           setShowModal(false);
-                        } catch (e) {
+                        } catch (e: any) {
                           console.error(e);
-                          alert("Save failed");
+                          let message = "Synchronization Failure";
+                          try {
+                            const errData = JSON.parse(e.message);
+                            if (errData.error?.includes('too large')) {
+                              message = "Data Overload: Section too complex or images too large.";
+                            }
+                          } catch (p) {}
+                          alert(message);
                         } finally {
                           setIsSaving(false);
                         }
@@ -1093,23 +1325,23 @@ export default function Admin() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowDeleteConfirm(null)}
-              className="absolute inset-0 bg-black/98 backdrop-blur-3xl"
+              className="absolute inset-0 bg-primary/98 backdrop-blur-3xl"
             ></motion.div>
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="relative bg-neutral-900 border border-white/10 p-12 md:p-16 rounded-[3rem] shadow-[0_0_50px_rgba(255,0,0,0.1)] max-w-lg w-full text-center"
+              className="relative bg-dark-card border border-premium-border/50 p-10 md:p-12 rounded-[2.5rem] shadow-[0_0_50px_rgba(255,0,0,0.1)] max-w-lg w-full text-center"
             >
               <div className="w-24 h-24 bg-red-500/10 border border-red-500/20 rounded-[2rem] flex items-center justify-center text-red-500 mx-auto mb-10">
                 <Trash2 className="w-10 h-10" />
               </div>
-              <h3 className="text-3xl font-display font-black text-white mb-4 italic tracking-tighter uppercase tracking-widest">Permanent Erasure</h3>
-              <p className="text-white/40 text-sm mb-12 leading-relaxed italic">Are you certain you wish to purge this intelligence from the database? This tactical decision is irreversible.</p>
+              <h3 className="text-3xl font-display font-black text-text mb-4 italic tracking-tighter uppercase tracking-widest">Permanent Erasure</h3>
+              <p className="text-text-muted/60 text-sm mb-12 leading-relaxed italic">Are you certain you wish to purge this intelligence from the database? This tactical decision is irreversible.</p>
               <div className="flex space-x-6">
                 <button 
                    onClick={() => setShowDeleteConfirm(null)}
-                   className="flex-1 px-8 py-5 rounded-2xl font-black uppercase tracking-[0.2em] text-[10px] bg-white/5 text-white/40 hover:bg-white/10 hover:text-white border border-white/10 transition-all"
+                   className="flex-1 px-8 py-5 rounded-2xl font-black uppercase tracking-[0.2em] text-[10px] bg-subtle text-text-muted/60 hover:bg-subtle/80 hover:text-text border border-premium-border/50 transition-all"
                 >
                   Abort
                 </button>
@@ -1136,529 +1368,48 @@ function JobOpeningForm({ initialData, onSave, isSaving }: { initialData: any, o
   return (
     <form onSubmit={(e) => { e.preventDefault(); onSave(formData); }} className="space-y-10">
       <div className="space-y-3">
-        <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.3em] italic px-2">Operational Designation</label>
+        <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2">Operational Designation</label>
         <input 
           required 
           value={formData.title} 
           onChange={e => setFormData({ ...formData, title: e.target.value })} 
-          className="w-full bg-white/5 border border-white/10 rounded-2xl px-8 py-5 text-lg font-black text-white focus:border-accent outline-none backdrop-blur-xl transition-all placeholder:text-white/10" 
+          className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-8 py-5 text-lg font-black text-text focus:border-accent outline-none backdrop-blur-xl transition-all placeholder:text-text-muted/40" 
           placeholder="e.g. Master Intelligence Strategist" 
         />
       </div>
       
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
         <div className="space-y-3">
-          <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.3em] italic px-2 text-left">Sector / Department</label>
-          <input required value={formData.department} onChange={e => setFormData({ ...formData, department: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-2xl px-6 py-4 text-sm text-white focus:border-accent outline-none font-bold" placeholder="e.g. Tactical Education" />
+          <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2 text-left">Sector / Department</label>
+          <input required value={formData.department} onChange={e => setFormData({ ...formData, department: e.target.value })} className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-6 py-4 text-sm text-text focus:border-accent outline-none font-bold" placeholder="e.g. Tactical Education" />
         </div>
         <div className="space-y-3">
-          <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.3em] italic px-2 text-left">Deployment Type</label>
-          <input required value={formData.type} onChange={e => setFormData({ ...formData, type: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-2xl px-6 py-4 text-sm text-white focus:border-accent outline-none font-bold" placeholder="e.g. Remote / Contract" />
+          <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2 text-left">Deployment Type</label>
+          <input required value={formData.type} onChange={e => setFormData({ ...formData, type: e.target.value })} className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-6 py-4 text-sm text-text focus:border-accent outline-none font-bold" placeholder="e.g. Remote / Contract" />
         </div>
       </div>
 
       <div className="space-y-3">
-        <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.3em] italic px-2">Mission Parameters (Description)</label>
-        <textarea required value={formData.description} onChange={e => setFormData({ ...formData, description: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-2xl px-8 py-6 h-48 resize-none font-medium text-white/80 leading-relaxed focus:border-accent outline-none" placeholder="Detail the strategic objectives and requirements for this role..." />
+        <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2">Mission Parameters (Description)</label>
+        <textarea required value={formData.description} onChange={e => setFormData({ ...formData, description: e.target.value })} className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-8 py-6 h-48 resize-none font-medium text-text-muted/80 leading-relaxed focus:border-accent outline-none" placeholder="Detail the strategic objectives and requirements for this role..." />
       </div>
 
       <div className="space-y-3">
-        <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.3em] italic px-2">Initial Deployment Status</label>
-        <select value={formData.status} onChange={e => setFormData({ ...formData, status: e.target.value as any })} className="w-full bg-white/5 border border-white/10 rounded-2xl px-6 py-4 text-sm font-black text-white focus:border-accent outline-none cursor-pointer uppercase tracking-widest">
-          <option value="open" className="bg-neutral-900">Active / Recruiting</option>
-          <option value="closed" className="bg-neutral-900">Inactive / Closed</option>
+        <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2">Initial Deployment Status</label>
+        <select value={formData.status} onChange={e => setFormData({ ...formData, status: e.target.value as any })} className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-6 py-4 text-sm font-black text-text focus:border-accent outline-none cursor-pointer uppercase tracking-widest">
+          <option value="open" className="bg-dark-card">Active / Recruiting</option>
+          <option value="closed" className="bg-dark-card">Inactive / Closed</option>
         </select>
       </div>
 
       <button
         type="submit"
         disabled={isSaving}
-        className="w-full bg-accent text-primary py-6 rounded-2xl font-black uppercase tracking-[0.3em] text-xs hover:bg-white transition-all disabled:opacity-50 shadow-2xl shadow-accent/10"
+        className="w-full bg-accent text-primary py-6 rounded-2xl font-black uppercase tracking-[0.3em] text-xs hover:bg-text hover:text-primary transition-all disabled:opacity-50 shadow-2xl shadow-accent/10"
       >
         {isSaving ? 'Synchronizing Intelligence...' : (initialData ? 'Update Role Parameters' : 'Deploy New Role')}
       </button>
     </form>
-  );
-}
-
-function CourseForm({ initialData, onSave, isSaving }: { initialData: any, onSave: (data: any) => void, isSaving: boolean }) {
-  const [activeFormTab, setActiveFormTab] = useState<'info' | 'media' | 'curriculum'>('info');
-  const [formData, setFormData] = useState(initialData || {
-    title: '', description: '', duration: '', level: 'Beginner', price: '', thumbnail: '', lessons: [], gallery: [], additionalVideos: []
-  });
-
-  const addLesson = () => {
-    const newLesson = { id: Date.now().toString(), title: '', videoUrl: '', content: '' };
-    setFormData({ ...formData, lessons: [...(formData.lessons || []), newLesson] });
-  };
-
-  const updateLesson = (index: number, field: string, value: string) => {
-    const lessons = [...(formData.lessons || [])];
-    lessons[index] = { ...lessons[index], [field]: value };
-    setFormData({ ...formData, lessons });
-  };
-
-  const removeLesson = (index: number) => {
-    const lessons = [...(formData.lessons || [])];
-    lessons.splice(index, 1);
-    setFormData({ ...formData, lessons });
-  };
-
-  const addGalleryMedia = (type: 'image' | 'video' | 'youtube', list: 'gallery' | 'additionalVideos') => {
-    const newItem: LandingMedia = { id: Date.now().toString(), type, url: '' };
-    setFormData({ ...formData, [list]: [...(formData[list] || []), newItem] });
-  };
-
-  const removeGalleryMedia = (index: number, list: 'gallery' | 'additionalVideos') => {
-    const updatedList = [...(formData[list] || [])];
-    updatedList.splice(index, 1);
-    setFormData({ ...formData, [list]: updatedList });
-  };
-
-  const updateGalleryMedia = (index: number, field: string, value: string, list: 'gallery' | 'additionalVideos') => {
-    const updatedList = [...(formData[list] || [])];
-    updatedList[index] = { ...updatedList[index], [field]: value };
-    setFormData({ ...formData, [list]: updatedList });
-  };
-
-  const handleBulkGalleryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []) as File[];
-    if (files.length === 0) return;
-
-    const newMediaItems: LandingMedia[] = [];
-    for (const file of files) {
-      if (!file.type.startsWith('image/')) continue;
-      
-      const compressed = await new Promise<string>((resolve) => {
-        const reader = new FileReader();
-        reader.onload = (event) => {
-          const img = new Image();
-          img.onload = () => {
-            const canvas = document.createElement('canvas');
-            let width = img.width;
-            let height = img.height;
-            const MAX_WIDTH = 1200;
-            if (width > MAX_WIDTH) { height *= MAX_WIDTH / width; width = MAX_WIDTH; }
-            canvas.width = width;
-            canvas.height = height;
-            const ctx = canvas.getContext('2d');
-            ctx?.drawImage(img, 0, 0, width, height);
-            resolve(canvas.toDataURL('image/jpeg', 0.8));
-          };
-          img.src = event.target?.result as string;
-        };
-        reader.readAsDataURL(file);
-      });
-      newMediaItems.push({ id: (Date.now() + Math.random()).toString(), type: 'image', url: compressed });
-    }
-    setFormData({ ...formData, gallery: [...(formData.gallery || []), ...newMediaItems] });
-  };
-
-  return (
-    <div className="space-y-12">
-      {/* Form Navigation Tabs */}
-      <div className="flex bg-white/5 p-2 rounded-[2.5rem] border border-white/10 max-w-xl mx-auto mb-20 backdrop-blur-3xl shadow-2xl relative overflow-hidden group">
-        <div className="absolute inset-0 bg-premium-grid opacity-5 pointer-events-none"></div>
-        {(['info', 'media', 'curriculum'] as const).map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            onClick={() => setActiveFormTab(tab)}
-            className={`flex-1 py-5 rounded-[2rem] text-[10px] font-black uppercase tracking-[0.3em] transition-all italic relative z-10 ${
-              activeFormTab === tab 
-              ? 'bg-accent text-primary shadow-[0_0_30px_rgba(234,179,8,0.3)] scale-105' 
-              : 'text-white/30 hover:text-white/60 hover:bg-white/5'
-            }`}
-          >
-            {tab === 'info' ? 'Base Config' : tab === 'media' ? 'Visual Core' : 'Intelligence Path'}
-          </button>
-        ))}
-      </div>
-
-      <form onSubmit={(e) => { e.preventDefault(); onSave(formData); }} className="space-y-16">
-        {activeFormTab === 'info' && (
-          <motion.div 
-            initial={{ opacity: 0, scale: 0.98 }} 
-            animate={{ opacity: 1, scale: 1 }}
-            className="grid grid-cols-1 md:grid-cols-2 gap-12"
-          >
-            <div className="md:col-span-2 space-y-4">
-              <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.4em] italic px-4">Tactical Operational Title</label>
-              <input required value={formData.title} onChange={e => setFormData({ ...formData, title: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-3xl px-10 py-6 text-2xl font-black text-white focus:border-accent outline-none backdrop-blur-3xl transition-all placeholder:text-white/5 shadow-inner" placeholder="e.g. Master Institutional Protocol" />
-            </div>
-            
-            <div className="md:col-span-2 space-y-5">
-              <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.4em] italic text-center block">Cognitive Visual Identifier (Thumbnail)</label>
-              <div className="flex items-center justify-center p-16 bg-neutral-900 border-2 border-dashed border-white/10 rounded-[4rem] relative group overflow-hidden hover:border-accent transition-all backdrop-blur-xl shadow-2xl">
-                <div className="absolute inset-0 bg-premium-grid opacity-5 pointer-events-none"></div>
-                {formData.thumbnail ? (
-                  <div className="relative group cursor-pointer z-10 w-full max-w-2xl">
-                    <img src={formData.thumbnail} alt="Thumbnail" className="w-full aspect-video object-cover rounded-[2.5rem] shadow-[0_0_80px_rgba(0,0,0,0.6)] border border-white/10 transition-transform duration-700 group-hover:scale-105" referrerPolicy="no-referrer" />
-                    <div className="absolute inset-0 bg-black/80 opacity-0 group-hover:opacity-100 flex items-center justify-center rounded-[2.5rem] transition-all backdrop-blur-sm">
-                       <div className="flex flex-col items-center">
-                          <Upload className="w-16 h-16 text-accent animate-bounce mb-6" />
-                          <span className="text-[12px] font-black text-white uppercase tracking-[0.5em] italic">Replace Visual Node</span>
-                       </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center justify-center space-y-8 cursor-pointer group relative z-10">
-                    <div className="w-32 h-32 bg-white/5 rounded-[2.5rem] flex items-center justify-center border border-white/10 group-hover:scale-110 transition-all group-hover:border-accent group-hover:bg-accent/10">
-                      <ImageIcon className="w-14 h-14 text-white/10 group-hover:text-accent transition-colors" />
-                    </div>
-                    <div className="text-center">
-                      <span className="text-[12px] font-black text-white/40 uppercase tracking-[0.4em] block mb-4 italic">Deploy 16:9 Identification Asset</span>
-                      <span className="text-[10px] text-white/20 font-bold uppercase tracking-widest px-6 py-2 bg-white/5 rounded-full border border-white/5">Supports RAW, PNG, JPG, MAX 2MB</span>
-                    </div>
-                  </div>
-                )}
-                <input 
-                  type="file" 
-                  accept="image/*" 
-                  className="absolute inset-0 opacity-0 cursor-pointer z-20" 
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    const compressed = await new Promise<string>((resolve) => {
-                      const reader = new FileReader();
-                      reader.onload = (event) => {
-                        const img = new Image();
-                        img.onload = () => {
-                          const canvas = document.createElement('canvas');
-                          let width = img.width;
-                          let height = img.height;
-                          const MAX = 1920;
-                          if (width > MAX) { height *= MAX / width; width = MAX; }
-                          canvas.width = width;
-                          canvas.height = height;
-                          const ctx = canvas.getContext('2d');
-                          ctx?.drawImage(img, 0, 0, width, height);
-                          resolve(canvas.toDataURL('image/jpeg', 0.85));
-                        };
-                        img.src = event.target?.result as string;
-                      };
-                      reader.readAsDataURL(file);
-                    });
-                    setFormData({ ...formData, thumbnail: compressed });
-                  }} 
-                />
-              </div>
-              <div className="relative group">
-                <LinkIcon className="absolute left-8 top-1/2 -translate-y-1/2 w-5 h-5 text-white/10 group-hover:text-accent transition-colors" />
-                <input value={formData.thumbnail} onChange={e => setFormData({ ...formData, thumbnail: e.target.value })} className="w-full bg-black/40 border border-white/10 rounded-2xl pl-16 pr-8 py-6 text-[12px] font-mono text-white/30 focus:text-accent focus:border-accent outline-none shadow-inner transition-all placeholder:text-white/5 italic" placeholder="OR PROVIDE DIRECT INTERFACE ENDPOINT (URL)..." />
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.4em] italic px-4">Tactical Access Value</label>
-              <div className="relative">
-                <div className="absolute left-8 top-1/2 -translate-y-1/2 text-accent font-black text-xl italic select-none">₹</div>
-                <input required value={formData.price} onChange={e => setFormData({ ...formData, price: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-[2rem] pl-16 pr-8 py-6 text-2xl font-black text-accent focus:border-accent outline-none font-mono shadow-inner backdrop-blur-xl transition-all" placeholder="2,499" />
-              </div>
-            </div>
-            
-            <div className="space-y-4">
-              <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.4em] italic px-4">Target Proficiency Level</label>
-              <select value={formData.level} onChange={e => setFormData({ ...formData, level: e.target.value as any })} className="w-full bg-white/5 border border-white/10 rounded-[2rem] px-10 py-6 text-[11px] font-black text-white focus:border-accent outline-none appearance-none cursor-pointer uppercase tracking-[0.2em] backdrop-blur-xl transition-all">
-                <option value="Beginner" className="bg-neutral-900">BEGINNER // SEED LEVEL</option>
-                <option value="Intermediate" className="bg-neutral-900">INTERMEDIATE // GROW LEVEL</option>
-                <option value="Advanced" className="bg-neutral-900">ADVANCED // HARVEST LEVEL</option>
-              </select>
-            </div>
-
-            <div className="space-y-4">
-              <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.4em] italic px-4">Temporal Ingestion Load</label>
-              <div className="relative">
-                <MonitorPlay className="absolute left-8 top-1/2 -translate-y-1/2 w-5 h-5 text-white/20" />
-                <input required value={formData.duration} onChange={e => setFormData({ ...formData, duration: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-[2rem] pl-16 pr-8 py-6 text-base text-white/80 font-bold focus:border-accent outline-none backdrop-blur-xl transition-all" placeholder="e.g. 48h Tactical Immersion" />
-              </div>
-            </div>
-
-            <div className="md:col-span-2 space-y-4">
-              <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.4em] italic px-4">Curriculum Executive Summary</label>
-              <textarea required value={formData.description} onChange={e => setFormData({ ...formData, description: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-[3rem] px-10 py-10 h-64 resize-none font-medium text-white/70 leading-relaxed focus:border-accent outline-none backdrop-blur-xl transition-all font-body text-lg shadow-inner" placeholder="Map out the core strategic objectives and value propositions for this curriculum node..." />
-            </div>
-          </motion.div>
-        )}
-
-        {activeFormTab === 'media' && (
-          <motion.div 
-            initial={{ opacity: 0, scale: 0.98 }} 
-            animate={{ opacity: 1, scale: 1 }}
-            className="space-y-24"
-          >
-            {/* Gallery Management */}
-            <div className="space-y-10">
-               <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 px-4">
-                  <div>
-                    <h4 className="text-3xl font-display font-black text-white uppercase italic tracking-tighter">Visual Intelligence Lab</h4>
-                    <p className="text-[10px] text-white/30 font-black uppercase tracking-[0.4em] mt-2 italic flex items-center">
-                       <ImageIcon className="w-3.5 h-3.5 mr-3 text-accent" />
-                       Static Graphical Intel Mapping
-                    </p>
-                  </div>
-                  <div className="flex space-x-6">
-                    <label className="bg-white/5 border border-white/10 text-white/60 px-8 py-4 rounded-xl text-[10px] font-black uppercase tracking-[0.2em] cursor-pointer hover:bg-white/10 hover:text-white transition-all shadow-xl backdrop-blur-md flex items-center">
-                      <Upload className="w-4 h-4 mr-3" />
-                      Bulk Ingest Assets
-                      <input type="file" multiple accept="image/*" className="hidden" onChange={handleBulkGalleryUpload} />
-                    </label>
-                    <button type="button" onClick={() => addGalleryMedia('image', 'gallery')} className="bg-accent text-primary px-8 py-4 rounded-xl text-[10px] font-black uppercase tracking-[0.2em] hover:bg-white transition-all shadow-2xl shadow-accent/20 flex items-center italic">
-                      <Plus className="w-4 h-4 mr-3" />
-                      Add Empty Node
-                    </button>
-                  </div>
-               </div>
-
-               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-8">
-                  {(formData.gallery || []).map((item: LandingMedia, idx: number) => (
-                    <div key={item.id} className="relative group aspect-square bg-white/5 rounded-[2.5rem] border border-white/10 overflow-hidden shadow-2xl hover:border-accent/40 transition-all backdrop-blur-3xl p-4">
-                       <div className="absolute top-4 left-6 z-10 text-[9px] font-black text-white/20 uppercase tracking-widest italic group-hover:text-accent transition-colors">NODE_0{idx + 1}</div>
-                       {item.url ? (
-                         <div className="w-full h-full rounded-[2rem] overflow-hidden relative">
-                           <img src={item.url} alt="Gallery" className="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-110" referrerPolicy="no-referrer" />
-                           <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-sm flex items-center justify-center space-x-4">
-                              <button type="button" onClick={() => removeGalleryMedia(idx, 'gallery')} className="p-4 bg-red-500 text-white rounded-2xl hover:scale-110 active:scale-90 transition-all shadow-2xl shadow-red-500/30">
-                                <Trash2 className="w-6 h-6" />
-                              </button>
-                              <label className="p-4 bg-accent text-primary rounded-2xl hover:scale-110 active:scale-90 transition-all shadow-2xl shadow-accent/30 cursor-pointer">
-                                <Upload className="w-6 h-6" />
-                                <input 
-                                  type="file" 
-                                  accept="image/*" 
-                                  className="hidden" 
-                                  onChange={async (e) => {
-                                    const file = e.target.files?.[0];
-                                    if (!file) return;
-                                    const reader = new FileReader();
-                                    reader.onload = (ev) => updateGalleryMedia(idx, 'url', ev.target?.result as string, 'gallery');
-                                    reader.readAsDataURL(file);
-                                  }}
-                                />
-                              </label>
-                           </div>
-                         </div>
-                       ) : (
-                         <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center space-y-4">
-                           <div className="w-16 h-16 bg-white/5 rounded-2xl flex items-center justify-center border border-white/10 group-hover:bg-accent/10 transition-colors">
-                              <ImageIcon className="w-8 h-8 text-white/10 group-hover:text-accent transition-colors" />
-                           </div>
-                           <input 
-                             placeholder="Asset Coordinate URL" 
-                             value={item.url} 
-                             onChange={(e) => updateGalleryMedia(idx, 'url', e.target.value, 'gallery')}
-                             className="w-full text-[9px] bg-black/40 border border-white/10 rounded-xl px-4 py-3 outline-none text-center text-white/40 font-mono focus:border-accent transition-all"
-                           />
-                           <button type="button" onClick={() => removeGalleryMedia(idx, 'gallery')} className="text-[10px] font-black text-red-500/40 hover:text-red-500 transition-colors uppercase tracking-widest italic">Purge Slot</button>
-                         </div>
-                       )}
-                    </div>
-                  ))}
-                  {(formData.gallery || []).length === 0 && (
-                    <div className="col-span-full py-32 border-2 border-dashed border-white/5 rounded-[4rem] flex flex-col items-center justify-center text-white/10 bg-white/[0.02] backdrop-blur-xl">
-                       <Layers className="w-16 h-16 mb-6 opacity-20 animate-pulse" />
-                       <span className="text-sm font-black uppercase tracking-[0.5em] italic">No visual archives deployed in core</span>
-                    </div>
-                  )}
-               </div>
-            </div>
-
-            {/* Additional Videos */}
-            <div className="space-y-10">
-               <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 px-4">
-                  <div>
-                    <h4 className="text-3xl font-display font-black text-white uppercase italic tracking-tighter">Supplementary Intelligence</h4>
-                    <p className="text-[10px] text-white/30 font-black uppercase tracking-[0.4em] mt-2 italic flex items-center">
-                       <MonitorPlay className="w-3.5 h-3.5 mr-3 text-accent" />
-                       Extended Stream Protocols
-                    </p>
-                  </div>
-                  <button type="button" onClick={() => addGalleryMedia('youtube', 'additionalVideos')} className="bg-white/5 border border-white/10 text-white/60 hover:text-white px-10 py-4 rounded-xl text-[10px] font-black uppercase tracking-[0.2em] hover:bg-white/10 transition-all italic border-dashed">
-                    Map New Resource Node
-                  </button>
-               </div>
-
-               <div className="grid grid-cols-1 gap-8">
-                  {(formData.additionalVideos || []).map((item: LandingMedia, idx: number) => (
-                    <div key={item.id} className="p-8 bg-white/5 rounded-[3rem] border border-white/10 group backdrop-blur-3xl hover:bg-white/[0.08] transition-all flex flex-col md:flex-row items-center gap-10 shadow-2xl relative overflow-hidden">
-                       <div className="absolute top-0 right-0 p-8 opacity-5 group-hover:opacity-10 transition-opacity">
-                         <div className="text-[6rem] font-black italic tracking-tighter text-white select-none">V_0{idx + 1}</div>
-                       </div>
-                       
-                       <div className="w-24 h-24 bg-black/40 rounded-3xl flex items-center justify-center text-accent shadow-inner border border-white/10 flex-shrink-0 relative z-10">
-                          {item.type === 'image' ? <ImageIcon className="w-10 h-10" /> : <MonitorPlay className="w-10 h-10 shadow-[0_0_20px_rgba(234,179,8,0.2)]" />}
-                       </div>
-                       
-                       <div className="flex-grow grid grid-cols-1 md:grid-cols-12 gap-8 relative z-10 w-full">
-                          <div className="md:col-span-3 space-y-3">
-                             <label className="text-[9px] font-black text-white/20 uppercase tracking-widest px-2 italic">Format</label>
-                             <select 
-                               value={item.type} 
-                               onChange={(e) => updateGalleryMedia(idx, 'type', e.target.value, 'additionalVideos')}
-                               className="w-full bg-black/40 border border-white/10 rounded-2xl px-6 py-4 text-[10px] font-black text-white uppercase tracking-widest outline-none shadow-inner cursor-pointer focus:border-accent transition-all"
-                             >
-                               <option value="image" className="bg-neutral-900">STATIC_FRAME</option>
-                               <option value="video" className="bg-neutral-900">LIVE_STREAM</option>
-                               <option value="youtube" className="bg-neutral-900">YOUTUBE_HUB</option>
-                             </select>
-                          </div>
-                          <div className="md:col-span-9 space-y-3">
-                             <label className="text-[9px] font-black text-white/20 uppercase tracking-widest px-2 italic">Target Protocol Endpoint</label>
-                             <div className="relative group/input">
-                               <LinkIcon className="absolute left-6 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20 group-hover/input:text-accent transition-colors" />
-                               <input 
-                                  placeholder="Provide secure intelligence link..." 
-                                  value={item.url} 
-                                  onChange={(e) => updateGalleryMedia(idx, 'url', e.target.value, 'additionalVideos')}
-                                  className="w-full bg-black/40 border border-white/10 rounded-2xl pl-16 pr-8 py-4 text-xs font-mono text-white/60 focus:text-accent focus:border-accent outline-none shadow-inner transition-all"
-                               />
-                             </div>
-                          </div>
-                       </div>
-                       
-                       <button type="button" onClick={() => removeGalleryMedia(idx, 'additionalVideos')} className="p-6 text-white/10 hover:text-red-500 hover:bg-red-500/10 rounded-2xl transition-all relative z-10 active:scale-90 shadow-sm">
-                         <Trash2 className="w-8 h-8" />
-                       </button>
-                    </div>
-                  ))}
-                  {(formData.additionalVideos || []).length === 0 && (
-                    <div className="py-24 border-2 border-dashed border-white/5 rounded-[3.5rem] text-center text-white/10 bg-white/[0.02] backdrop-blur-xl">
-                       <MonitorPlay className="w-12 h-12 mx-auto mb-6 opacity-20 animate-pulse text-accent" />
-                       <span className="text-[11px] font-black uppercase tracking-[0.4em] italic">No supplementary stream nodes configured</span>
-                    </div>
-                  )}
-               </div>
-            </div>
-          </motion.div>
-        )}
-
-        {activeFormTab === 'curriculum' && (
-          <motion.div 
-            initial={{ opacity: 0, scale: 0.98 }} 
-            animate={{ opacity: 1, scale: 1 }}
-            className="space-y-12"
-          >
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 px-4 mb-8">
-               <div>
-                 <h4 className="text-3xl font-display font-black text-white uppercase italic tracking-tighter">Knowledge Architecture</h4>
-                 <p className="text-[10px] text-white/30 font-black uppercase tracking-[0.4em] mt-2 italic flex items-center">
-                    <Layers className="w-3.5 h-3.5 mr-3 text-accent" />
-                    Hierarchical Competency Mapping
-                 </p>
-               </div>
-               <button type="button" onClick={addLesson} className="bg-accent text-primary px-10 py-5 rounded-[2rem] text-[10px] font-black uppercase tracking-[0.3em] hover:bg-white transition-all shadow-2xl shadow-accent/20 flex items-center italic">
-                 <Plus className="w-4 h-4 mr-3" />
-                 Initialize Lesson Node
-               </button>
-            </div>
-
-            <div className="space-y-10">
-              {(formData.lessons || []).map((lesson: any, index: number) => (
-                <motion.div 
-                  layout
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  key={index} 
-                  className="premium-card p-10 md:p-14 relative overflow-hidden group shadow-[0_30px_100px_rgba(0,0,0,0.5)] border border-white/10"
-                >
-                  <div className="absolute top-0 right-0 p-12 opacity-[0.03] group-hover:opacity-[0.08] transition-opacity pointer-events-none">
-                    <div className="text-[12rem] font-black italic tracking-tighter text-white leading-none">{index + 1}</div>
-                  </div>
-                  
-                  <div className="flex items-center justify-between mb-12 relative z-10">
-                    <div className="flex items-center space-x-6">
-                       <div className="w-16 h-16 bg-accent text-primary rounded-2xl flex items-center justify-center font-black text-2xl italic tracking-tighter shadow-[0_0_30px_rgba(234,179,8,0.3)]">
-                        {index + 1}
-                       </div>
-                       <div>
-                         <h5 className="text-[10px] font-black text-accent uppercase tracking-[0.4em] italic mb-1">Lesson Capability Hub</h5>
-                         <div className="flex items-center space-x-3">
-                           <span className="w-2 h-2 rounded-full bg-accent animate-pulse"></span>
-                           <span className="text-[9px] font-black text-white/20 uppercase tracking-widest">Active Intelligence Node</span>
-                         </div>
-                       </div>
-                    </div>
-                    <button type="button" onClick={() => removeLesson(index)} className="p-4 text-white/5 hover:text-red-500 hover:bg-red-500/10 rounded-2xl transition-all active:scale-90 shadow-sm">
-                      <Trash2 className="w-7 h-7" />
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-10 relative z-10">
-                    <div className="space-y-4">
-                      <label className="text-[9px] font-black text-white/20 uppercase tracking-[0.4em] italic px-4">Tactical Title</label>
-                      <input required value={lesson.title} onChange={e => updateLesson(index, 'title', e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-2xl px-8 py-5 text-lg font-black text-white focus:border-accent outline-none shadow-inner backdrop-blur-md transition-all placeholder:text-white/5" placeholder="e.g. Fundamental Market Dynamics" />
-                    </div>
-                    <div className="space-y-4">
-                      <label className="text-[9px] font-black text-white/20 uppercase tracking-[0.4em] italic px-4">Video Extraction Protocol (URL)</label>
-                      <div className="relative">
-                        <LinkIcon className="absolute left-6 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20" />
-                        <input value={lesson.videoUrl || ''} onChange={e => updateLesson(index, 'videoUrl', e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-2xl pl-16 pr-8 py-5 text-sm font-mono text-white/60 focus:text-accent focus:border-accent outline-none shadow-inner backdrop-blur-md transition-all" placeholder="YouTube/Vimeo Source..." />
-                      </div>
-                    </div>
-                    <div className="md:col-span-2 space-y-4">
-                      <label className="text-[9px] font-black text-white/20 uppercase tracking-[0.4em] italic px-4">Intel Briefcase (Content)</label>
-                      <textarea required value={lesson.content} onChange={e => updateLesson(index, 'content', e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-[2.5rem] px-8 py-8 h-80 resize-none font-medium text-white/60 leading-relaxed focus:border-accent outline-none shadow-inner transition-all font-body text-base" placeholder="Synthesize the core intelligence to be conveyed in this session..." />
-                    </div>
-                  </div>
-                </motion.div>
-              ))}
-              
-              {(formData.lessons || []).length === 0 && (
-                <div className="py-40 border-2 border-dashed border-white/5 rounded-[4rem] flex flex-col items-center justify-center text-white/10 bg-white/[0.02] backdrop-blur-xl group hover:border-accent/20 transition-all">
-                  <div className="w-24 h-24 bg-white/5 rounded-[2rem] flex items-center justify-center border border-white/10 mb-8 group-hover:scale-110 transition-transform">
-                    <Layers className="w-12 h-12 opacity-20 group-hover:text-accent" />
-                  </div>
-                  <span className="text-sm font-black uppercase tracking-[0.6em] italic text-center max-w-sm px-10">No intelligence paths have been mapped in this curriculum</span>
-                </div>
-              )}
-            </div>
-          </motion.div>
-        )}
-
-        <div className="pt-16 flex flex-col md:flex-row items-center justify-between gap-10 border-t border-white/5 mt-20 relative">
-          <div className="absolute inset-x-0 -top-px h-px bg-gradient-to-r from-transparent via-accent/30 to-transparent"></div>
-          <div className="hidden md:block">
-             <div className="flex items-center space-x-4 opacity-30">
-               <div className="w-12 h-12 rounded-full border border-white/20 flex items-center justify-center italic font-black text-[10px]">CF</div>
-               <div>
-                  <div className="text-[9px] font-black uppercase tracking-[0.3em] text-white">System Protocol 4.0</div>
-                  <div className="text-[8px] font-bold text-white/40 uppercase tracking-widest">Awaiting Command Execution</div>
-               </div>
-             </div>
-          </div>
-          
-          <div className="flex space-x-6 w-full md:w-auto">
-            <button
-              type="button"
-              onClick={onCancel}
-              className="flex-1 md:flex-none border border-white/10 px-12 py-5 rounded-[2rem] text-[10px] font-black uppercase tracking-[0.3em] text-white/40 hover:text-white hover:bg-white/5 transition-all italic hover:border-white/30"
-            >
-              Abort Mission
-            </button>
-            <button
-              type="submit"
-              disabled={isSaving}
-              className="flex-1 md:flex-none bg-accent text-primary px-20 py-5 rounded-[2rem] text-[10px] font-black uppercase tracking-[0.3em] hover:bg-white transition-all shadow-[0_0_50px_rgba(234,179,8,0.2)] disabled:opacity-50 relative overflow-hidden group italic"
-            >
-              <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-500"></div>
-              <span className="relative z-10 flex items-center justify-center">
-                {isSaving ? (
-                  <>
-                    <div className="w-4 h-4 border-2 border-primary/30 border-t-primary rounded-full animate-spin mr-3"></div>
-                    Executing...
-                  </>
-                ) : (
-                  <>
-                    <Check className="w-4 h-4 mr-3" />
-                    {initialData ? 'Update Intelligence Path' : 'Finalize Deployment'}
-                  </>
-                )}
-              </span>
-            </button>
-          </div>
-        </div>
-      </form>
-    </div>
   );
 }
 
@@ -1671,7 +1422,9 @@ function LandingSectionForm({ initialData, onSave, isSaving }: { initialData: an
     description: '',
     buttons: [],
     media: [],
-    animationStyle: 'fade'
+    animationStyle: 'fade',
+    accentColor: initialData?.accentColor || '#22c55e',
+    fontFamily: initialData?.fontFamily || 'display'
   });
 
   const addMedia = () => {
@@ -1692,59 +1445,13 @@ function LandingSectionForm({ initialData, onSave, isSaving }: { initialData: an
       for (const file of files) {
         if (!file.type.startsWith('image/')) continue;
         
-        // If file is already small enough, use original to keep 100% quality
-        if (file.size < 800000) {
-          const original = await new Promise<string>((resolve) => {
-            const reader = new FileReader();
-            reader.onload = (event) => resolve(event.target?.result as string);
-            reader.readAsDataURL(file);
-          });
-          newMediaItems.push({ id: (Date.now() + Math.random()).toString(), type: 'image', url: original });
-          continue;
+        try {
+          const path = `landing/media/${Date.now()}_${file.name}`;
+          const url = await storage.uploadFile(file, path);
+          newMediaItems.push({ id: (Date.now() + Math.random()).toString(), type: 'image', url });
+        } catch (err) {
+          console.error("Media ingest failed", err);
         }
-
-        const dataUrl = await new Promise<string>((resolve) => {
-          const reader = new FileReader();
-          reader.onload = (event) => resolve(event.target?.result as string);
-          reader.readAsDataURL(file);
-        });
-
-        const highQuality = await new Promise<string>((resolve) => {
-          const img = new Image();
-          img.onload = () => {
-            const canvas = document.createElement('canvas');
-            let width = img.width;
-            let height = img.height;
-            const MAX_WIDTH = 1920; 
-            const MAX_HEIGHT = 1920;
-
-            if (width > height) {
-              if (width > MAX_WIDTH) { height *= MAX_WIDTH / width; width = MAX_WIDTH; }
-            } else {
-              if (height > MAX_HEIGHT) { width *= MAX_HEIGHT / height; height = MAX_HEIGHT; }
-            }
-
-            canvas.width = width;
-            canvas.height = height;
-            const ctx = canvas.getContext('2d');
-            ctx?.drawImage(img, 0, 0, width, height);
-
-            let result = canvas.toDataURL('image/jpeg', 0.95);
-            const sizeInBytes = Math.round((result.length * 3) / 4);
-            // Only if still too large for Firestore (1MB limit), drop quality
-            if (sizeInBytes > 950000) {
-              result = canvas.toDataURL('image/jpeg', 0.7);
-            }
-            resolve(result);
-          };
-          img.src = dataUrl;
-        });
-
-        newMediaItems.push({ 
-          id: (Date.now() + Math.random()).toString(), 
-          type: 'image', 
-          url: highQuality 
-        });
       }
 
       setFormData(prev => ({ 
@@ -1781,7 +1488,7 @@ function LandingSectionForm({ initialData, onSave, isSaving }: { initialData: an
     setFormData({ ...formData, buttons: list });
   };
 
-  const handleFileUpload = (index: number, e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (index: number, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -1790,55 +1497,23 @@ function LandingSectionForm({ initialData, onSave, isSaving }: { initialData: an
       return;
     }
 
-    // Use original if small enough to preserve 100% quality
-    if (file.size < 800000) {
-      const reader = new FileReader();
-      reader.onload = (event) => updateMedia(index, 'url', event.target?.result as string);
-      reader.readAsDataURL(file);
-      return;
+    setIsProcessing(true);
+    try {
+      const path = `landing/media/${Date.now()}_${file.name}`;
+      const url = await storage.uploadFile(file, path);
+      updateMedia(index, 'url', url);
+    } catch (err) {
+      console.error("Upload failed", err);
+      alert("Upload failed.");
+    } finally {
+      setIsProcessing(false);
     }
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-
-        const MAX_WIDTH = 1920; 
-        const MAX_HEIGHT = 1920;
-
-        if (width > height) {
-          if (width > MAX_WIDTH) { height *= MAX_WIDTH / width; width = MAX_WIDTH; }
-        } else {
-          if (height > MAX_HEIGHT) { width *= MAX_HEIGHT / height; height = MAX_HEIGHT; }
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx?.drawImage(img, 0, 0, width, height);
-
-        // High quality (0.95)
-        let result = canvas.toDataURL('image/jpeg', 0.95);
-        
-        // Safety check for Firestore 1MB limit
-        const sizeInBytes = Math.round((result.length * 3) / 4);
-        if (sizeInBytes > 950000) {
-          result = canvas.toDataURL('image/jpeg', 0.7);
-        }
-        updateMedia(index, 'url', result);
-      };
-      img.src = event.target?.result as string;
-    };
-    reader.readAsDataURL(file);
   };
 
   const renderMediaItems = () => (
     <div className="space-y-8">
       <div className="flex justify-between items-center px-2">
-        <h3 className="text-[10px] font-black text-white/30 uppercase tracking-[0.3em] italic">Intelligence Nodes (Media)</h3>
+        <h3 className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic">Intelligence Nodes (Media)</h3>
         <div className="flex items-center space-x-6">
            {isProcessing && (
              <div className="flex items-center space-x-3 text-[10px] font-black text-accent animate-pulse">
@@ -1846,12 +1521,12 @@ function LandingSectionForm({ initialData, onSave, isSaving }: { initialData: an
                <span className="tracking-widest">INGESTING ASSETS...</span>
              </div>
            )}
-           <label className="text-[10px] font-black text-accent uppercase tracking-widest hover:text-white cursor-pointer flex items-center transition-colors">
+           <label className="text-[10px] font-black text-accent uppercase tracking-widest hover:text-text cursor-pointer flex items-center transition-colors">
              <Upload className="w-3.5 h-3.5 mr-2" />
              BULK INGEST
              <input type="file" multiple accept="image/*" className="hidden" onChange={addBulkMedia} />
            </label>
-           <button type="button" onClick={addMedia} className="text-[10px] font-black text-accent uppercase tracking-widest hover:text-white transition-colors flex items-center">
+           <button type="button" onClick={addMedia} className="text-[10px] font-black text-accent uppercase tracking-widest hover:text-text transition-colors flex items-center">
              <Plus className="w-3.5 h-3.5 mr-2" />
              ADD NODE
            </button>
@@ -1860,6 +1535,7 @@ function LandingSectionForm({ initialData, onSave, isSaving }: { initialData: an
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
         {(formData.media || []).map((m: any, i: number) => {
           const isDrive = m.url.includes('drive.google.com') || m.url.includes('docs.google.com');
+          const isFirebase = m.url.includes('firebasestorage.googleapis.com');
           const fileId = m.url.match(/\/d\/([^/?\s]+)/)?.[1] || m.url.match(/id=([^&?]+)/)?.[1];
           const isBase64 = m.url.startsWith('data:image');
           
@@ -1869,13 +1545,13 @@ function LandingSectionForm({ initialData, onSave, isSaving }: { initialData: an
           }
 
           return (
-            <div key={m.id} className="p-8 bg-neutral-900/50 rounded-[2.5rem] border border-white/10 flex flex-col space-y-6 backdrop-blur-2xl relative group overflow-hidden shadow-2xl">
+            <div key={m.id} className="p-8 bg-subtle/50 rounded-[2.5rem] border border-premium-border/50 flex flex-col space-y-6 backdrop-blur-2xl relative group overflow-hidden shadow-2xl">
               <div className="absolute top-0 right-0 p-6 opacity-5 group-hover:opacity-10 transition-opacity pointer-events-none">
-                <div className="text-6xl font-black italic tracking-tighter text-white">#{i + 1}</div>
+                <div className="text-6xl font-black italic tracking-tighter text-text">#{i + 1}</div>
               </div>
               
               <div className="flex items-center space-x-6 relative z-10">
-                <div className="w-40 h-40 bg-black/60 border border-white/10 rounded-3xl flex items-center justify-center overflow-hidden flex-shrink-0 shadow-inner relative group/img cursor-pointer">
+                <div className="w-40 h-40 bg-subtle/60 border border-premium-border/50 rounded-3xl flex items-center justify-center overflow-hidden flex-shrink-0 shadow-inner relative group/img cursor-pointer">
                    {m.type === 'image' && previewUrl ? (
                       <>
                         <img 
@@ -1893,7 +1569,7 @@ function LandingSectionForm({ initialData, onSave, isSaving }: { initialData: an
                       </>
                    ) : (
                       <div className="flex flex-col items-center justify-center space-y-2 opacity-30">
-                        <Video className="w-12 h-12 text-white" />
+                        <Video className="w-12 h-12 text-text" />
                         <span className="text-[8px] font-black uppercase tracking-widest">No Stream Source</span>
                       </div>
                    )}
@@ -1901,26 +1577,26 @@ function LandingSectionForm({ initialData, onSave, isSaving }: { initialData: an
                 </div>
                 <div className="flex-grow space-y-5">
                    <div className="space-y-2">
-                     <label className="text-[9px] font-black text-white/20 uppercase tracking-[0.3em] px-1 italic">Asset Archetype</label>
+                     <label className="text-[9px] font-black text-text-muted/60 uppercase tracking-[0.3em] px-1 italic">Asset Archetype</label>
                      <div className="flex gap-3">
                        <select 
                          value={m.type} 
                          onChange={e => updateMedia(i, 'type', e.target.value)} 
-                         className="flex-1 bg-black/40 text-[10px] p-4 rounded-xl border border-white/10 font-black text-white uppercase tracking-widest outline-none focus:border-accent transition-all cursor-pointer"
+                         className="flex-1 bg-subtle/40 text-[10px] p-4 rounded-xl border border-premium-border/50 font-black text-text uppercase tracking-widest outline-none focus:border-accent transition-all cursor-pointer"
                        >
-                          <option value="image">STATIC_ASSET</option>
-                          <option value="video">VIDEO_STREAM</option>
+                          <option value="image" className="bg-primary text-text">STATIC_ASSET</option>
+                          <option value="video" className="bg-primary text-text">VIDEO_STREAM</option>
                        </select>
                      </div>
                    </div>
                    <div className="space-y-2">
-                     <label className="text-[9px] font-black text-white/20 uppercase tracking-[0.3em] px-1 italic">Protocol Link (URL)</label>
+                     <label className="text-[9px] font-black text-text-muted/60 uppercase tracking-[0.3em] px-1 italic">Protocol Link (URL)</label>
                      <div className="relative group/input">
-                       <LinkIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20 group-hover/input:text-accent transition-colors" />
+                       <LinkIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted/60 group-hover/input:text-accent transition-colors" />
                        <input 
                          value={m.url} 
                          onChange={e => updateMedia(i, 'url', e.target.value)} 
-                         className="w-full bg-black/40 text-[10px] pl-12 pr-4 py-4 rounded-xl border border-white/10 font-mono text-white/60 focus:text-accent focus:border-accent outline-none shadow-inner transition-all" 
+                         className="w-full bg-subtle/40 text-[10px] pl-12 pr-4 py-4 rounded-xl border border-premium-border/50 font-mono text-text/60 focus:text-accent focus:border-accent outline-none shadow-inner transition-all" 
                          placeholder={m.type === 'image' ? "https://..." : "YouTube/Direct Stream..."} 
                        />
                      </div>
@@ -1928,12 +1604,12 @@ function LandingSectionForm({ initialData, onSave, isSaving }: { initialData: an
                 </div>
               </div>
 
-              <div className="flex items-center justify-between pt-4 border-t border-white/5 relative z-10">
+              <div className="flex items-center justify-between pt-4 border-t border-premium-border/10 relative z-10">
                  <div className="flex space-x-3">
-                    <button type="button" onClick={() => reorderMedia(i, 'up')} disabled={i === 0} className="p-3 bg-white/5 border border-white/10 text-white/30 hover:text-accent hover:border-accent hover:bg-accent/10 rounded-xl disabled:opacity-20 transition-all active:scale-90">
+                    <button type="button" onClick={() => reorderMedia(i, 'up')} disabled={i === 0} className="p-3 bg-subtle/20 border border-premium-border/30 text-text-muted/60 hover:text-accent hover:border-accent hover:bg-accent/10 rounded-xl disabled:opacity-20 transition-all active:scale-90">
                       <ArrowUp className="w-4 h-4" />
                     </button>
-                    <button type="button" onClick={() => reorderMedia(i, 'down')} disabled={i === (formData.media || []).length - 1} className="p-3 bg-white/5 border border-white/10 text-white/30 hover:text-accent hover:border-accent hover:bg-accent/10 rounded-xl disabled:opacity-20 transition-all active:scale-90">
+                    <button type="button" onClick={() => reorderMedia(i, 'down')} disabled={i === (formData.media || []).length - 1} className="p-3 bg-subtle/20 border border-premium-border/30 text-text-muted/60 hover:text-accent hover:border-accent hover:bg-accent/10 rounded-xl disabled:opacity-20 transition-all active:scale-90">
                       <ArrowDown className="w-4 h-4" />
                     </button>
                     <button 
@@ -1943,23 +1619,23 @@ function LandingSectionForm({ initialData, onSave, isSaving }: { initialData: an
                         list.splice(i, 1);
                         setFormData({ ...formData, media: list });
                       }}
-                      className="p-3 bg-red-500/10 border border-red-500/20 text-red-500 hover:bg-red-500 hover:text-white rounded-xl transition-all active:scale-90"
+                      className="p-3 bg-red-500/10 border border-red-500/20 text-red-500 hover:bg-red-500 hover:text-primary rounded-xl transition-all active:scale-90"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
                  </div>
                  
                  <div className="flex items-center space-x-4">
-                    {isDrive && (
+                    {(isDrive || isFirebase) && (
                       <div className="flex items-center space-x-3 text-[8px] font-black text-blue-400 bg-blue-500/5 px-4 py-2 rounded-full border border-blue-500/20 uppercase tracking-[0.2em] italic">
                         <LinkIcon className="w-3 h-3" />
-                        <span>CLOUD_SYNC</span>
+                        <span>{isFirebase ? 'CLOUD_STORAGE' : 'DRIVE_SYNC'}</span>
                       </div>
                     )}
                     {isBase64 && (
                       <div className="flex items-center space-x-3 text-[8px] font-black text-emerald-400 bg-emerald-500/5 px-4 py-2 rounded-full border border-emerald-500/20 uppercase tracking-[0.2em] italic">
                         <Check className="w-3 h-3" />
-                        <span>LOCAL_INJECT</span>
+                        <span>LOCAL_LEGACY</span>
                       </div>
                     )}
                  </div>
@@ -1975,37 +1651,67 @@ function LandingSectionForm({ initialData, onSave, isSaving }: { initialData: an
     <form onSubmit={(e) => { e.preventDefault(); onSave(formData); }} className="space-y-12">
       <div className="grid grid-cols-2 gap-8">
         <div className="space-y-3">
-          <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.3em] italic px-2">Segment Classification</label>
+          <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic px-2">Segment Classification</label>
           <select 
             value={formData.type} 
             onChange={e => setFormData({ ...formData, type: e.target.value })}
-            className="w-full bg-white/5 border border-white/10 rounded-2xl px-6 py-4 font-black text-white focus:border-accent outline-none backdrop-blur-xl transition-all"
+            className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-6 py-4 font-black text-text focus:border-accent outline-none backdrop-blur-xl transition-all"
           >
-            <option value="hero" className="bg-neutral-900">Primary Hero Segment</option>
-            <option value="features" className="bg-neutral-900">Intelligence Modules (Features)</option>
-            <option value="courses" className="bg-neutral-900">Educational Curriculum</option>
-            <option value="testimonials" className="bg-neutral-900">Validation Proofs (Testimonials)</option>
-            <option value="cta" className="bg-neutral-900">Tactical Banner (CTA)</option>
-            <option value="stats" className="bg-neutral-900">Performance Metrics (Stats)</option>
-            <option value="custom" className="bg-neutral-900">Custom Intelligence Node</option>
+            <option value="hero" className="bg-dark-card">Primary Hero Segment</option>
+            <option value="features" className="bg-dark-card">Intelligence Modules (Features)</option>
+            <option value="testimonials" className="bg-dark-card">Validation Proofs (Testimonials)</option>
+            <option value="cta" className="bg-dark-card">Tactical Banner (CTA)</option>
+            <option value="stats" className="bg-dark-card">Performance Metrics (Stats)</option>
+            <option value="custom" className="bg-dark-card">Custom Intelligence Node</option>
           </select>
         </div>
         <div className="space-y-3">
-          <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.3em] italic px-2">Motion Archetype</label>
+          <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic px-2">Motion Archetype</label>
           <select 
             value={formData.animationStyle} 
             onChange={e => setFormData({ ...formData, animationStyle: e.target.value })}
-            className="w-full bg-white/5 border border-white/10 rounded-2xl px-6 py-4 text-[11px] font-black text-white focus:border-accent outline-none backdrop-blur-xl uppercase tracking-widest"
+            className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-6 py-4 text-[11px] font-black text-text focus:border-accent outline-none backdrop-blur-xl uppercase tracking-widest"
           >
-            <option value="slider" className="bg-neutral-900">Cyclical Slider</option>
-            <option value="fade" className="bg-neutral-900">Ethereal Fade</option>
-            <option value="auto-scroll" className="bg-neutral-900">Persistent Scroll</option>
-            <option value="manual" className="bg-neutral-900">User Command Only</option>
+            <option value="slider" className="bg-dark-card">Cyclical Slider</option>
+            <option value="fade" className="bg-dark-card">Ethereal Fade</option>
+            <option value="auto-scroll" className="bg-dark-card">Persistent Scroll</option>
+            <option value="manual" className="bg-dark-card">User Command Only</option>
+          </select>
+        </div>
+        <div className="space-y-3">
+          <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic px-2">Visual Accent Color</label>
+          <div className="flex items-center space-x-4 bg-subtle border border-premium-border/50 rounded-2xl px-6 py-4 backdrop-blur-xl">
+             <input 
+               type="color" 
+               value={formData.accentColor} 
+               onChange={e => setFormData({ ...formData, accentColor: e.target.value })}
+               className="w-10 h-10 bg-transparent rounded-lg cursor-pointer border-none"
+             />
+             <input 
+               type="text" 
+               value={formData.accentColor} 
+               onChange={e => setFormData({ ...formData, accentColor: e.target.value })}
+               className="flex-grow bg-transparent text-[11px] font-mono text-text outline-none uppercase tracking-widest"
+               placeholder="#HEX_CODE"
+             />
+          </div>
+        </div>
+        <div className="space-y-3">
+          <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic px-2">Typography Protocol</label>
+          <select 
+            value={formData.fontFamily} 
+            onChange={e => setFormData({ ...formData, fontFamily: e.target.value as any })}
+            className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-6 py-4 text-[11px] font-black text-text focus:border-accent outline-none backdrop-blur-xl uppercase tracking-widest"
+          >
+            <option value="display" className="bg-dark-card font-display">DISPLAY_MATRIX (Space Grotesk)</option>
+            <option value="sans" className="bg-dark-card font-sans">SANS_INTELLIGENCE (Inter)</option>
+            <option value="mono" className="bg-dark-card font-mono">MONO_ANALYTICS (JetBrains)</option>
+            <option value="body" className="bg-dark-card font-body">BODY_NARRATIVE (System)</option>
           </select>
         </div>
         {(formData.type === 'hero' || formData.type === 'cta') && (
           <div className="col-span-2 space-y-5">
-            <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.3em] italic px-2 block">Structural Configuration (Layout)</label>
+            <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic px-2 block">Structural Configuration (Layout)</label>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
               {[
                 { id: 'side-by-side', label: 'Tactical Split' },
@@ -2019,40 +1725,40 @@ function LandingSectionForm({ initialData, onSave, isSaving }: { initialData: an
                   onClick={() => setFormData({ ...formData, layout: opt.id as any })}
                   className={`p-6 rounded-3xl border flex flex-col items-center justify-center text-center transition-all backdrop-blur-xl group ${
                     (formData.layout || 'side-by-side') === opt.id 
-                    ? 'border-accent bg-accent/10 ring-2 ring-accent/50 text-white shadow-[0_0_30px_rgba(255,215,0,0.1)]' 
-                    : 'border-white/10 bg-white/5 text-white/20 hover:border-white/20 hover:bg-white/10'
+                    ? 'border-accent bg-accent/10 ring-2 ring-accent/50 text-text shadow-[0_0_30px_rgba(255,215,0,0.1)]' 
+                    : 'border-premium-border/50 bg-subtle text-text-muted/40 hover:border-premium-border hover:bg-subtle/80'
                   }`}
                 >
-                  <div className={`w-full aspect-video rounded-xl border border-white/5 mb-4 relative overflow-hidden bg-black/40 ${
+                  <div className={`w-full aspect-video rounded-xl border border-premium-border/50 mb-4 relative overflow-hidden bg-dark-card ${
                     opt.id === 'side-by-side' ? '' : 
                     opt.id === 'split-reversed' ? '' :
                     opt.id === 'centered' ? '' : 'bg-accent/5'
                   }`}>
                     {opt.id === 'side-by-side' && (
                       <div className="flex h-full">
-                        <div className="w-1/2 p-2 flex flex-col justify-center space-y-1"><div className="w-full h-1 bg-white/20 rounded-full"/><div className="w-2/3 h-1 bg-white/20 rounded-full"/></div>
-                        <div className="w-1/2 bg-white/10 border-l border-white/5"/>
+                        <div className="w-1/2 p-2 flex flex-col justify-center space-y-1"><div className="w-full h-1 bg-text-muted/10 rounded-full"/><div className="w-2/3 h-1 bg-text-muted/10 rounded-full"/></div>
+                        <div className="w-1/2 bg-text-muted/5 border-l border-premium-border/50"/>
                       </div>
                     )}
                     {opt.id === 'split-reversed' && (
                       <div className="flex flex-row-reverse h-full">
-                        <div className="w-1/2 p-2 flex flex-col justify-center space-y-1"><div className="w-full h-1 bg-white/20 rounded-full"/><div className="w-2/3 h-1 bg-white/20 rounded-full"/></div>
-                        <div className="w-1/2 bg-white/10 border-r border-white/5"/>
+                        <div className="w-1/2 p-2 flex flex-col justify-center space-y-1"><div className="w-full h-1 bg-text-muted/10 rounded-full"/><div className="w-2/3 h-1 bg-text-muted/10 rounded-full"/></div>
+                        <div className="w-1/2 bg-text-muted/5 border-r border-premium-border/50"/>
                       </div>
                     )}
                     {opt.id === 'centered' && (
                       <div className="flex flex-col h-full items-center justify-center p-2 space-y-2">
-                        <div className="w-1/2 h-1 bg-white/20 rounded-full"/>
-                        <div className="w-2/3 h-2 bg-white/30 rounded-full"/>
+                        <div className="w-1/2 h-1 bg-text-muted/10 rounded-full"/>
+                        <div className="w-2/3 h-2 bg-text-muted/20 rounded-full"/>
                       </div>
                     )}
                     {opt.id === 'fullscreen-bg' && (
                       <div className="flex h-full items-center justify-center bg-accent/20">
-                        <div className="w-1/2 h-1 bg-white/40 rounded-full"/>
+                        <div className="w-1/2 h-1 bg-text/20 rounded-full"/>
                       </div>
                     )}
                   </div>
-                  <span className="text-[10px] font-black uppercase tracking-[0.2em] italic group-hover:text-white/60 transition-colors">{opt.label}</span>
+                  <span className="text-[10px] font-black uppercase tracking-[0.2em] italic group-hover:text-text-muted/80 transition-colors">{opt.label}</span>
                 </button>
               ))}
             </div>
@@ -2060,39 +1766,40 @@ function LandingSectionForm({ initialData, onSave, isSaving }: { initialData: an
         )}
       </div>
 
-      <div className="space-y-10 bg-neutral-900/50 p-12 rounded-[3.5rem] border border-white/10 backdrop-blur-3xl shadow-2xl overflow-hidden relative group">
-        <div className="absolute top-0 right-0 p-12 opacity-[0.03] group-hover:opacity-[0.08] transition-opacity pointer-events-none">
-          <Layers className="w-64 h-64 text-white" />
+      <div className="space-y-8 bg-subtle p-8 md:p-10 rounded-[2.5rem] border border-premium-border/50 backdrop-blur-3xl shadow-2xl overflow-hidden relative group">
+        <div className="absolute top-0 right-0 p-8 opacity-[0.03] group-hover:opacity-[0.08] transition-opacity pointer-events-none">
+          <Layers className="w-64 h-64 text-text" />
         </div>
         
         <div className="grid grid-cols-1 md:grid-cols-2 gap-10 relative z-10">
           <div className="space-y-4">
-            <label className="text-[10px] font-black text-white/20 uppercase tracking-[0.4em] italic px-6 block text-left">Primary Tactical Heading</label>
-            <input value={formData.title} onChange={e => setFormData({ ...formData, title: e.target.value })} className="w-full bg-black/40 border border-white/10 rounded-3xl px-10 py-6 text-xl font-black text-white focus:border-accent outline-none transition-all placeholder:text-white/5 shadow-inner backdrop-blur-xl" placeholder="CORE HEADLINE..." />
+            <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.4em] italic px-6 block text-left">Primary Tactical Heading</label>
+            <input value={formData.title} onChange={e => setFormData({ ...formData, title: e.target.value })} className="w-full bg-dark-card border border-premium-border/50 rounded-3xl px-10 py-6 text-xl font-black text-text focus:border-accent outline-none transition-all placeholder:text-text-muted/30 shadow-inner backdrop-blur-xl" placeholder="CORE HEADLINE..." />
           </div>
           <div className="space-y-4">
-            <label className="text-[10px] font-black text-white/20 uppercase tracking-[0.4em] italic px-6 block text-left">Cognitive Context Sub-text</label>
-            <input value={formData.subtitle} onChange={e => setFormData({ ...formData, subtitle: e.target.value })} className="w-full bg-black/40 border border-white/10 rounded-3xl px-10 py-6 text-base font-bold text-white/60 focus:border-accent outline-none transition-all placeholder:text-white/5 shadow-inner backdrop-blur-xl" placeholder="SUPPORTING NARRATIVE..." />
+            <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.4em] italic px-6 block text-left">Cognitive Context Sub-text</label>
+            <input value={formData.subtitle} onChange={e => setFormData({ ...formData, subtitle: e.target.value })} className="w-full bg-dark-card border border-premium-border/50 rounded-3xl px-10 py-6 text-base font-bold text-text/60 focus:border-accent outline-none transition-all placeholder:text-text-muted/30 shadow-inner backdrop-blur-xl" placeholder="SUPPORTING NARRATIVE..." />
           </div>
         </div>
         <div className="space-y-4 relative z-10">
-          <label className="text-[10px] font-black text-white/20 uppercase tracking-[0.4em] italic px-6 block">Operational Flow / Narrative Core</label>
+          <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.4em] italic px-6 block">Operational Flow / Narrative Core</label>
           <textarea 
             value={formData.description} 
             onChange={e => setFormData({ ...formData, description: e.target.value })} 
-            className="w-full bg-black/40 border border-white/10 rounded-[3rem] px-10 py-10 h-56 resize-none focus:border-accent outline-none text-lg text-white/50 leading-relaxed font-body shadow-inner backdrop-blur-xl" 
+            className="w-full bg-dark-card border border-premium-border/50 rounded-[3rem] px-10 py-10 h-56 resize-none focus:border-accent outline-none text-lg text-text-muted/60 leading-relaxed font-body shadow-inner backdrop-blur-xl" 
             placeholder={formData.type === 'stats' ? "Format: 2000+ Personnel | 50+ Mentors | 0.82 Precision" : "Enter tactical content here..."}
           />
           {formData.type === 'stats' && (
             <div className="flex items-center space-x-3 mt-4 px-6 opacity-30">
                <div className="w-1.5 h-1.5 bg-accent rounded-full animate-pulse"></div>
-               <p className="text-[9px] text-white font-black uppercase tracking-[0.4em] italic">
+               <p className="text-[9px] text-text font-black uppercase tracking-[0.4em] italic">
                  PROTOCOL: SEPARATE METRICS USING "|" OR ";". FORMAT: [VALUE] [UNIT]
                </p>
             </div>
           )}
         </div>
       </div>
+
 
       {/* Media Management */}
       {['hero', 'features', 'cta', 'custom'].includes(formData.type) && renderMediaItems()}
@@ -2101,52 +1808,52 @@ function LandingSectionForm({ initialData, onSave, isSaving }: { initialData: an
       {['hero', 'cta', 'features', 'custom'].includes(formData.type) && (
         <div className="space-y-6">
           <div className="flex items-center justify-between px-2">
-            <h4 className="text-[10px] font-black text-white/30 uppercase tracking-[0.3em] italic flex items-center">
+            <h4 className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic flex items-center">
               <LinkIcon className="w-3.5 h-3.5 mr-2" />
               Strategic Call to Action Buttons
             </h4>
-            <button type="button" onClick={addButton} className="text-[10px] font-black text-accent uppercase tracking-widest hover:text-white transition-colors">+ Add Button</button>
+            <button type="button" onClick={addButton} className="text-[10px] font-black text-accent uppercase tracking-widest hover:text-text transition-colors">+ Add Button</button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
             {(formData.buttons || []).map((b: any, i: number) => (
-              <div key={b.id} className="p-10 bg-neutral-900/50 rounded-[3rem] border border-white/10 flex flex-col space-y-8 backdrop-blur-2xl relative group overflow-hidden shadow-2xl">
+              <div key={b.id} className="p-10 bg-subtle/50 rounded-[3rem] border border-premium-border/50 flex flex-col space-y-8 backdrop-blur-2xl relative group overflow-hidden shadow-2xl">
                  <div className="absolute top-0 right-0 p-8 opacity-[0.03] group-hover:opacity-[0.08] transition-opacity pointer-events-none">
-                    <LinkIcon className="w-32 h-32 text-white italic" />
+                    <LinkIcon className="w-32 h-32 text-text italic" />
                  </div>
                  
                  <div className="grid grid-cols-1 gap-8 relative z-10">
                     <div className="space-y-3">
-                      <label className="text-[10px] font-black text-white/20 uppercase tracking-[0.4em] italic px-4">Tactical Label</label>
+                      <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.4em] italic px-4">Tactical Label</label>
                       <input 
                         value={b.label} 
                         onChange={e => updateButton(i, 'label', e.target.value)} 
-                        className="w-full bg-black/40 p-5 rounded-2xl border border-white/10 text-[11px] font-black text-white focus:border-accent outline-none shadow-inner transition-all placeholder:text-white/5" 
+                        className="w-full bg-subtle/40 p-5 rounded-2xl border border-premium-border/50 text-[11px] font-black text-text focus:border-accent outline-none shadow-inner transition-all placeholder:text-text-muted/5" 
                         placeholder="e.g. JOIN PROTOCOL..." 
                       />
                     </div>
                     <div className="space-y-3">
-                      <label className="text-[10px] font-black text-white/20 uppercase tracking-[0.4em] italic px-4">Redirect Endpoint (URL)</label>
+                      <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.4em] italic px-4">Redirect Endpoint (URL)</label>
                       <div className="relative group/input">
-                        <LinkIcon className="absolute left-6 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20 group-hover/input:text-accent transition-colors" />
+                        <LinkIcon className="absolute left-6 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted/60 group-hover/input:text-accent transition-colors" />
                         <input 
                           value={b.link} 
                           onChange={e => updateButton(i, 'link', e.target.value)} 
-                          className="w-full bg-black/40 pl-16 pr-8 py-5 rounded-2xl border border-white/10 text-[11px] font-mono text-white/60 focus:text-accent focus:border-accent outline-none shadow-inner transition-all" 
+                          className="w-full bg-subtle/40 pl-16 pr-8 py-5 rounded-2xl border border-premium-border/50 text-[11px] font-mono text-text/60 focus:text-accent focus:border-accent outline-none shadow-inner transition-all" 
                           placeholder="https://..." 
                         />
                       </div>
                     </div>
                  </div>
 
-                 <div className="flex flex-col sm:flex-row items-center justify-between gap-6 pt-6 border-t border-white/5 relative z-10">
-                    <div className="flex bg-black/40 p-1.5 rounded-2xl border border-white/10 w-full sm:w-auto">
+                 <div className="flex flex-col sm:flex-row items-center justify-between gap-6 pt-6 border-t border-premium-border/5 relative z-10">
+                    <div className="flex bg-subtle/40 p-1.5 rounded-2xl border border-premium-border/50 w-full sm:w-auto">
                        <button 
                          type="button" 
                          onClick={() => updateButton(i, 'variant', 'primary')} 
                          className={`flex-1 sm:flex-none px-6 py-3 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all italic ${
                            b.variant === 'primary' 
-                           ? 'bg-accent text-primary shadow-[0_0_20px_rgba(234,179,8,0.3)]' 
-                           : 'text-white/30 hover:text-white/60'
+                           ? 'bg-accent text-primary shadow-[0_0_20px_rgba(34,197,94,0.3)]' 
+                           : 'text-text-muted/60 hover:text-text-muted/80'
                          }`}
                        >
                          Primary
@@ -2156,8 +1863,8 @@ function LandingSectionForm({ initialData, onSave, isSaving }: { initialData: an
                          onClick={() => updateButton(i, 'variant', 'outline')} 
                          className={`flex-1 sm:flex-none px-6 py-3 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all italic ${
                            b.variant === 'outline' 
-                           ? 'bg-white/10 text-white shadow-[0_0_20px_rgba(255,255,255,0.05)]' 
-                           : 'text-white/30 hover:text-white/60'
+                           ? 'bg-text-muted/10 text-text shadow-[0_0_20px_rgba(255,255,255,0.05)]' 
+                           : 'text-text-muted/60 hover:text-text-muted/80'
                          }`}
                        >
                          Outline
@@ -2171,7 +1878,7 @@ function LandingSectionForm({ initialData, onSave, isSaving }: { initialData: an
                         list.splice(i, 1);
                         setFormData({ ...formData, buttons: list });
                       }}
-                      className="w-full sm:w-auto px-8 py-4 bg-red-500/10 text-red-500 border border-red-500/20 rounded-2xl hover:bg-red-500 hover:text-white font-black text-[10px] uppercase tracking-widest transition-all active:scale-95 italic"
+                      className="w-full sm:w-auto px-8 py-4 bg-red-500/10 text-red-500 border border-red-500/20 rounded-2xl hover:bg-red-500 hover:text-primary font-black text-[10px] uppercase tracking-widest transition-all active:scale-95 italic"
                     >
                       Delete Button
                     </button>
@@ -2187,8 +1894,8 @@ function LandingSectionForm({ initialData, onSave, isSaving }: { initialData: an
         disabled={isSaving}
         className={`w-full py-7 rounded-3xl font-black uppercase tracking-[0.4em] text-[11px] shadow-2xl transition-all flex items-center justify-center space-x-4 italic shadow-accent/20 ${
           isSaving 
-          ? 'bg-white/10 text-white/20 cursor-not-allowed border border-white/5' 
-          : 'bg-accent text-primary hover:bg-white transition-all shadow-accent/20'
+          ? 'bg-primary/10 text-text-muted/20 cursor-not-allowed border border-premium-border/5' 
+          : 'bg-accent text-primary hover:bg-text hover:text-primary transition-all shadow-accent/20'
         }`}
       >
         {isSaving ? (
@@ -2213,17 +1920,17 @@ function TestimonialForm({ initialData, onSave, isSaving }: { initialData: any, 
     <form onSubmit={(e) => { e.preventDefault(); onSave(formData); }} className="space-y-10">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
         <div className="space-y-4">
-          <label className="text-[10px] font-black text-white/20 uppercase tracking-[0.4em] italic px-6 block">Intelligence Source (Name)</label>
-          <input required value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} className="w-full bg-black/40 border border-white/10 rounded-3xl px-10 py-6 text-xl font-black text-white focus:border-accent outline-none shadow-inner transition-all placeholder:text-white/5" placeholder="OPERATOR NAME..." />
+          <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.4em] italic px-6 block">Intelligence Source (Name)</label>
+          <input required value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} className="w-full bg-subtle border border-premium-border/10 rounded-3xl px-10 py-6 text-xl font-black text-text focus:border-accent outline-none shadow-inner transition-all placeholder:text-text-muted/5" placeholder="OPERATOR NAME..." />
         </div>
         <div className="space-y-4">
-          <label className="text-[10px] font-black text-white/20 uppercase tracking-[0.4em] italic px-6 block text-left">Sector Origin (Location)</label>
-          <input required value={formData.location} onChange={e => setFormData({ ...formData, location: e.target.value })} className="w-full bg-black/40 border border-white/10 rounded-3xl px-10 py-6 text-base font-bold text-white/60 focus:border-accent outline-none shadow-inner transition-all placeholder:text-white/5" placeholder="e.g. Bangalore Sector" />
+          <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.4em] italic px-6 block text-left">Sector Origin (Location)</label>
+          <input required value={formData.location} onChange={e => setFormData({ ...formData, location: e.target.value })} className="w-full bg-subtle border border-premium-border/10 rounded-3xl px-10 py-6 text-base font-bold text-text/60 focus:border-accent outline-none shadow-inner transition-all placeholder:text-text-muted/5" placeholder="e.g. Bangalore Sector" />
         </div>
       </div>
       <div className="space-y-4">
-        <label className="text-[10px] font-black text-white/20 uppercase tracking-[0.4em] italic px-6 block">Validation Level (Rating 1-5)</label>
-        <div className="flex items-center space-x-4 bg-black/40 p-10 rounded-3xl border border-white/10 shadow-inner backdrop-blur-xl">
+        <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.4em] italic px-6 block">Validation Level (Rating 1-5)</label>
+        <div className="flex items-center space-x-4 bg-subtle p-10 rounded-3xl border border-premium-border/10 shadow-inner backdrop-blur-xl">
            {[1, 2, 3, 4, 5].map(star => (
              <button
                key={star}
@@ -2231,8 +1938,8 @@ function TestimonialForm({ initialData, onSave, isSaving }: { initialData: any, 
                onClick={() => setFormData({ ...formData, rating: star })}
                className={`w-16 h-16 rounded-[2rem] flex items-center justify-center transition-all relative group/star active:scale-90 ${
                  formData.rating >= star 
-                 ? 'bg-accent text-primary shadow-[0_0_30px_rgba(234,179,8,0.4)]' 
-                 : 'bg-white/5 text-white/10 hover:bg-white/10'
+                 ? 'bg-accent text-primary shadow-[0_0_30px_rgba(34,197,94,0.4)]' 
+                 : 'bg-subtle text-text-muted/50 hover:bg-subtle/80'
                }`}
              >
                <Star className={`w-8 h-8 ${formData.rating >= star ? 'fill-current' : ''}`} />
@@ -2244,16 +1951,16 @@ function TestimonialForm({ initialData, onSave, isSaving }: { initialData: any, 
         </div>
       </div>
       <div className="space-y-4">
-        <label className="text-[10px] font-black text-white/20 uppercase tracking-[0.4em] italic px-6 block">Intelligence Feedback (Review)</label>
-        <textarea required value={formData.review} onChange={e => setFormData({ ...formData, review: e.target.value })} className="w-full bg-black/40 border border-white/10 rounded-[3rem] px-10 py-10 h-64 resize-none focus:border-accent outline-none text-white/60 leading-relaxed font-body italic text-lg shadow-inner" placeholder="Share the tactical results..." />
+        <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.4em] italic px-6 block">Intelligence Feedback (Review)</label>
+        <textarea required value={formData.review} onChange={e => setFormData({ ...formData, review: e.target.value })} className="w-full bg-subtle border border-premium-border/10 rounded-[3rem] px-10 py-10 h-64 resize-none focus:border-accent outline-none text-text-muted/60 leading-relaxed font-body italic text-lg shadow-inner" placeholder="Share the tactical results..." />
       </div>
       <button 
         type="submit" 
         disabled={isSaving}
         className={`w-full mt-10 py-8 rounded-[2.5rem] font-black uppercase tracking-[0.4em] text-[11px] shadow-2xl transition-all flex items-center justify-center space-x-6 italic shadow-accent/20 ${
           isSaving 
-          ? 'bg-white/10 text-white/20 cursor-not-allowed border border-white/5' 
-          : 'bg-accent text-primary hover:bg-white transition-all shadow-accent/20'
+          ? 'bg-subtle text-text/20 cursor-not-allowed border border-premium-border/5' 
+          : 'bg-accent text-primary hover:bg-text hover:text-primary transition-all shadow-accent/20'
         }`}
       >
         {isSaving ? (
@@ -2269,7 +1976,9 @@ function TestimonialForm({ initialData, onSave, isSaving }: { initialData: any, 
   );
 }
 
-function AdvertisementForm({ initialData, onSave, isSaving }: { initialData: any, onSave: (data: any) => void, isSaving: boolean }) {
+function AdvertisementForm({ initialData, onSave, isSaving: isParentSaving }: { initialData: any, onSave: (data: any) => void, isSaving: boolean }) {
+  const [isUploading, setIsUploading] = useState(false);
+  const isSaving = isParentSaving || isUploading;
   const [formData, setFormData] = useState(initialData || {
     type: 'banner',
     url: '',
@@ -2279,7 +1988,7 @@ function AdvertisementForm({ initialData, onSave, isSaving }: { initialData: any
     order: 0
   });
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -2288,72 +1997,45 @@ function AdvertisementForm({ initialData, onSave, isSaving }: { initialData: any
       return;
     }
 
-    // Direct use if small enough
-    if (file.size < 800000) {
-      const reader = new FileReader();
-      reader.onload = (event) => setFormData({ ...formData, url: event.target?.result as string });
-      reader.readAsDataURL(file);
-      return;
+    setIsUploading(true);
+    try {
+      const path = `ads/${Date.now()}_${file.name}`;
+      const url = await storage.uploadFile(file, path);
+      setFormData({ ...formData, url });
+    } catch (err) {
+      console.error("Upload failed", err);
+      alert("Upload failed.");
+    } finally {
+      setIsUploading(false);
     }
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-        const MAX_WIDTH = 1920;
-        const MAX_HEIGHT = 1920;
-
-        if (width > height) {
-          if (width > MAX_WIDTH) { height *= MAX_WIDTH / width; width = MAX_WIDTH; }
-        } else {
-          if (height > MAX_HEIGHT) { width *= MAX_HEIGHT / height; height = MAX_HEIGHT; }
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx?.drawImage(img, 0, 0, width, height);
-
-        let result = canvas.toDataURL('image/jpeg', 0.95);
-        if (Math.round((result.length * 3) / 4) > 950000) {
-          result = canvas.toDataURL('image/jpeg', 0.7);
-        }
-        setFormData({ ...formData, url: result });
-      };
-      img.src = event.target?.result as string;
-    };
-    reader.readAsDataURL(file);
   };
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); onSave(formData); }} className="space-y-10">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
         <div className="space-y-3">
-          <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.3em] italic px-2">Campaign Class</label>
-          <select value={formData.type} onChange={e => setFormData({ ...formData, type: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-2xl px-6 py-4 font-black text-white focus:border-accent outline-none backdrop-blur-xl transition-all">
-            <option value="banner" className="bg-neutral-900">STATIC BRAND ASSET</option>
-            <option value="video" className="bg-neutral-900">DYNAMIC VIDEO STREAM</option>
+          <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic px-2">Campaign Class</label>
+          <select value={formData.type} onChange={e => setFormData({ ...formData, type: e.target.value })} className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-6 py-4 font-black text-text focus:border-accent outline-none backdrop-blur-xl transition-all">
+            <option value="banner" className="bg-primary text-text">STATIC BRAND ASSET</option>
+            <option value="video" className="bg-primary text-text">DYNAMIC VIDEO STREAM</option>
           </select>
         </div>
         <div className="space-y-3">
-          <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.3em] italic px-2">Strategic Placement</label>
-          <select value={formData.placement} onChange={e => setFormData({ ...formData, placement: e.target.value as any })} className="w-full bg-white/5 border border-white/10 rounded-2xl px-6 py-4 font-black text-white focus:border-accent outline-none backdrop-blur-xl">
-            <option value="top" className="bg-neutral-900">Tactical Top Bar</option>
-            <option value="sidebar" className="bg-neutral-900">Peripheral Sidebar</option>
-            <option value="inline" className="bg-neutral-900">Embedded (Articles)</option>
-            <option value="popup" className="bg-neutral-900">Direct Modal Inbound</option>
+          <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic px-2">Strategic Placement</label>
+          <select value={formData.placement} onChange={e => setFormData({ ...formData, placement: e.target.value as any })} className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-6 py-4 font-black text-text focus:border-accent outline-none backdrop-blur-xl">
+            <option value="top" className="bg-primary text-text">Tactical Top Bar</option>
+            <option value="sidebar" className="bg-primary text-text">Peripheral Sidebar</option>
+            <option value="inline" className="bg-primary text-text">Embedded (Articles)</option>
+            <option value="popup" className="bg-primary text-text">Direct Modal Inbound</option>
           </select>
         </div>
       </div>
 
       <div className="space-y-4">
-        <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.3em] italic px-2 block text-center">Visual Intelligence Source</label>
+        <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic px-2 block text-center">Visual Intelligence Source</label>
         <div className="flex items-center space-x-6">
            {formData.type === 'banner' && (
-             <label className="w-32 h-32 bg-white/5 rounded-[2rem] flex items-center justify-center cursor-pointer hover:bg-white/10 transition-all border border-white/10 overflow-hidden relative group shrink-0 shadow-2xl backdrop-blur-xl">
+             <label className="w-32 h-32 bg-subtle rounded-[2rem] flex items-center justify-center cursor-pointer hover:bg-subtle/80 transition-all border border-premium-border/10 overflow-hidden relative group shrink-0 shadow-2xl backdrop-blur-xl">
                {formData.url ? (
                  <>
                    <img src={formData.url.includes('drive.google.com') ? `https://drive.google.com/uc?id=${formData.url.match(/\/d\/([^/?\s]+)/)?.[1] || formData.url.match(/id=([^&?]+)/)?.[1]}` : formData.url} alt="Preview" className="w-full h-full object-cover transition-transform group-hover:scale-110" referrerPolicy="no-referrer" />
@@ -2372,20 +2054,20 @@ function AdvertisementForm({ initialData, onSave, isSaving }: { initialData: any
            )}
            <div className="flex-grow space-y-4">
              <div className="relative">
-                <LinkIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20" />
-                <input 
+                <LinkIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-text/20" />
+                 <input 
                   value={formData.url} 
                   onChange={e => setFormData({ ...formData, url: e.target.value })} 
-                  className="w-full bg-white/5 border border-white/10 rounded-2xl pl-12 pr-6 py-4 text-xs font-mono text-white/40 focus:text-accent outline-none focus:border-accent transition-all" 
+                  className="w-full bg-subtle border border-premium-border/10 rounded-2xl pl-12 pr-6 py-4 text-xs font-mono text-text/40 focus:text-accent outline-none focus:border-accent transition-all" 
                   placeholder="Direct Coordinate (URL)..." 
                 />
              </div>
              <div className="relative">
-                <MonitorPlay className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20" />
+                <MonitorPlay className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-text/20" />
                 <input 
                   value={formData.redirectLink} 
                   onChange={e => setFormData({ ...formData, redirectLink: e.target.value })} 
-                  className="w-full bg-white/5 border border-white/10 rounded-2xl pl-12 pr-6 py-4 text-xs font-mono text-white/40 focus:text-accent outline-none focus:border-accent transition-all" 
+                  className="w-full bg-subtle border border-premium-border/10 rounded-2xl pl-12 pr-6 py-4 text-xs font-mono text-text/40 focus:text-accent outline-none focus:border-accent transition-all" 
                   placeholder="Target Redirect Link..." 
                 />
              </div>
@@ -2394,8 +2076,8 @@ function AdvertisementForm({ initialData, onSave, isSaving }: { initialData: any
       </div>
 
       <div className="grid grid-cols-2 gap-8">
-        <div className="flex items-center space-x-6 bg-white/5 p-6 rounded-3xl border border-white/10 backdrop-blur-xl">
-          <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.3em] italic">Operational Status</label>
+        <div className="flex items-center space-x-6 bg-subtle p-6 rounded-3xl border border-premium-border/10 backdrop-blur-xl">
+          <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic">Operational Status</label>
           <button 
             type="button" 
             onClick={() => setFormData({ ...formData, isVisible: !formData.isVisible })}
@@ -2410,12 +2092,12 @@ function AdvertisementForm({ initialData, onSave, isSaving }: { initialData: any
           </button>
         </div>
         <div className="space-y-3">
-          <label className="text-[10px] font-black text-white/30 uppercase tracking-[0.3em] italic px-2">Deployment Sequence (Order)</label>
+          <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic px-2">Deployment Sequence (Order)</label>
           <input 
             type="number" 
             value={formData.order} 
             onChange={e => setFormData({ ...formData, order: parseInt(e.target.value) })} 
-            className="w-full bg-white/5 border border-white/10 rounded-2xl px-8 py-4 font-black text-white focus:border-accent outline-none backdrop-blur-xl" 
+            className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-8 py-4 font-black text-text focus:border-accent outline-none backdrop-blur-xl" 
           />
         </div>
       </div>
@@ -2425,8 +2107,8 @@ function AdvertisementForm({ initialData, onSave, isSaving }: { initialData: any
         disabled={isSaving}
         className={`w-full py-6 rounded-3xl font-black uppercase tracking-[0.4em] text-[11px] shadow-2xl transition-all flex items-center justify-center space-x-4 italic shadow-accent/20 ${
           isSaving 
-          ? 'bg-white/10 text-white/20 cursor-not-allowed border border-white/5' 
-          : 'bg-accent text-primary hover:bg-white transition-all shadow-accent/20'
+          ? 'bg-primary/10 text-text-muted/20 cursor-not-allowed border border-premium-border/5' 
+          : 'bg-accent text-primary hover:bg-text hover:text-primary transition-all shadow-accent/20'
         }`}
       >
         {isSaving ? (
@@ -2438,6 +2120,718 @@ function AdvertisementForm({ initialData, onSave, isSaving }: { initialData: any
           <span>Deploy Advertisement Pulse</span>
         )}
       </button>
+    </form>
+  );
+}
+
+function CourseForm({ initialData, onSave, isSaving: isParentSaving }: { initialData: any, onSave: (data: any, shouldClose?: boolean) => void, isSaving: boolean }) {
+  const [isUploading, setIsUploading] = useState(false);
+  const isSaving = isParentSaving || isUploading;
+  const [formData, setFormData] = useState<Partial<Course>>(initialData || {
+    title: '',
+    shortDescription: '',
+    fullDescription: '',
+    thumbnail: '',
+    price: '',
+    level: 'BEGINNER',
+    totalLessons: 0,
+    duration: '',
+    instructor: 'TradePool HQ',
+    lessons: [],
+    isVisible: true,
+    order: 0
+  });
+
+  const [editingLessonIndex, setEditingLessonIndex] = useState<number | null>(null);
+  const [showLessonModal, setShowLessonModal] = useState(false);
+  const [newLesson, setNewLesson] = useState<Lesson>({
+    id: '',
+    title: '',
+    description: '',
+    type: 'VIDEO',
+    content: '',
+    videoUrl: '',
+    duration: '',
+    order: 0
+  });
+  const [activeStep, setActiveStep] = useState<'details' | 'curriculum'>('details');
+  const [dataSize, setDataSize] = useState(0);
+  const lastInitialDataId = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (initialData) {
+      const isNewCourse = initialData.id !== lastInitialDataId.current;
+      const justGotLessons = lastInitialDataId.current === initialData.id && 
+                            (initialData.lessons?.length || 0) > 0 && 
+                            (formData.lessons?.length || 0) === 0;
+                            
+      if (isNewCourse || justGotLessons) {
+        lastInitialDataId.current = initialData.id;
+        setFormData({ ...initialData });
+      }
+    }
+  }, [initialData]);
+
+  useEffect(() => {
+    // Only metadata counts towards the course document limit now
+    const { lessons, ...meta } = formData;
+    setDataSize(JSON.stringify(meta).length);
+  }, [formData]);
+
+  const addLesson = () => {
+    setEditingLessonIndex(null);
+    setShowLessonModal(true);
+  };
+
+  const editLesson = (index: number) => {
+    setEditingLessonIndex(index);
+    setShowLessonModal(true);
+  };
+
+  const removeLesson = async (index: number) => {
+    const newLessons = [...(formData.lessons || [])];
+    const removedLesson = newLessons[index];
+    newLessons.splice(index, 1);
+    const updatedData = { ...formData, lessons: newLessons, totalLessons: newLessons.length };
+    setFormData(updatedData);
+    
+    // Explicitly call onSave to persist changes immediately
+    if (initialData?.id) {
+      if (removedLesson.id) {
+        try {
+          setIsUploading(true);
+          await storage.deleteLesson(initialData.id, removedLesson.id);
+        } catch (err) {
+          console.error("Failed to delete lesson document", err);
+        } finally {
+          setIsUploading(false);
+        }
+      }
+      onSave(updatedData, false);
+    }
+  };
+
+  const handleLessonSave = (lessonData: Lesson) => {
+    const lessons = [...(formData.lessons || [])];
+    if (editingLessonIndex !== null) {
+      lessons[editingLessonIndex] = lessonData;
+    } else {
+      lessons.push({ ...lessonData, order: lessons.length });
+    }
+    const updatedData = { ...formData, lessons, totalLessons: lessons.length };
+    setFormData(updatedData);
+    setShowLessonModal(false);
+  };
+
+  const handleThumbnailUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      alert("Please upload an image file.");
+      return;
+    }
+
+    setIsUploading(true);
+    try {
+      const path = `courses/thumbnails/${Date.now()}_${file.name}`;
+      const url = await storage.uploadFile(file, path);
+      const updatedData = { ...formData, thumbnail: url };
+      setFormData(updatedData);
+    } catch (err) {
+      console.error("Thumbnail upload failed", err);
+      alert("Failed to upload thumbnail.");
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  return (
+    <div className="space-y-12">
+      <div className="flex flex-col items-center gap-1 mb-2">
+        <div className={`h-1 w-full max-w-md rounded-full bg-gray-800 overflow-hidden`}>
+          <div 
+            className={`h-full transition-all duration-500 ${dataSize > 900000 ? 'bg-red-500' : dataSize > 700000 ? 'bg-yellow-500' : 'bg-accent'}`}
+            style={{ width: `${Math.min(100, (dataSize / 1048576) * 100)}%` }}
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          <span className={`text-[9px] font-mono uppercase ${dataSize > 900000 ? 'text-red-500 animate-pulse' : 'text-text-muted/60'}`}>
+            Intelligence Footprint: {Math.round(dataSize / 1024)}KB
+          </span>
+          {dataSize > 1000000 && (
+             <span className="text-[9px] text-yellow-500 font-bold uppercase animate-pulse">Large Payload Detected</span>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center bg-subtle p-2 rounded-2xl border border-premium-border/50 max-w-md mx-auto">
+        <button 
+          onClick={() => setActiveStep('details')}
+          className={`flex-1 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${activeStep === 'details' ? 'bg-accent text-primary shadow-lg' : 'text-text-muted hover:text-text'}`}
+        >
+          Track Parameters
+        </button>
+        <button 
+          onClick={() => setActiveStep('curriculum')}
+          className={`flex-1 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${activeStep === 'curriculum' ? 'bg-accent text-primary shadow-lg' : 'text-text-muted hover:text-text'}`}
+        >
+          Curriculum Data ({formData.lessons?.length || 0})
+        </button>
+      </div>
+
+      <form onSubmit={(e) => { e.preventDefault(); onSave(formData); }} className="space-y-10">
+        {activeStep === 'details' ? (
+          <motion.div 
+            initial={{ opacity: 0, x: -20 }}
+            animate={{ opacity: 1, x: 0 }}
+            className="space-y-10"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
+              <div className="space-y-8">
+                <div className="space-y-3">
+                  <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2">Track Identity (Title)</label>
+                  <div className="relative">
+                    <BookOpen className="absolute left-6 top-1/2 -translate-y-1/2 w-5 h-5 text-accent opacity-50" />
+                    <input 
+                      required 
+                      value={formData.title} 
+                      onChange={e => setFormData({ ...formData, title: e.target.value })} 
+                      className="w-full bg-subtle border border-premium-border/50 rounded-2xl pl-16 pr-8 py-5 text-xl font-black text-text focus:border-accent outline-none transition-all placeholder:text-text-muted/40" 
+                      placeholder="e.g. SMC & Institutional Orderflow" 
+                    />
+                  </div>
+                </div>
+                
+                <div className="grid grid-cols-2 gap-6">
+                  <div className="space-y-3">
+                    <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2">Operation Level</label>
+                    <select 
+                      value={formData.level} 
+                      onChange={e => setFormData({ ...formData, level: e.target.value as CourseLevel })}
+                      className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-6 py-4 text-xs font-black text-text focus:border-accent outline-none uppercase tracking-widest cursor-pointer"
+                    >
+                      <option value="BEGINNER">BEGINNER</option>
+                      <option value="INTERMEDIATE">INTERMEDIATE</option>
+                      <option value="ADVANCED">ADVANCED</option>
+                      <option value="PROFESSIONAL">PROFESSIONAL</option>
+                    </select>
+                  </div>
+                  <div className="space-y-3">
+                    <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2">Value Exchange (Price INR)</label>
+                    <div className="relative">
+                      <span className="absolute left-6 top-1/2 -translate-y-1/2 font-black text-accent">₹</span>
+                      <input 
+                        required 
+                        type="number"
+                        value={formData.price} 
+                        onChange={e => setFormData({ ...formData, price: e.target.value })} 
+                        className="w-full bg-subtle border border-premium-border/50 rounded-2xl pl-12 pr-6 py-4 text-sm font-black text-text focus:border-accent outline-none" 
+                        placeholder="Price" 
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2">Temporal Scope (Duration)</label>
+                  <div className="relative">
+                    <Clock className="absolute left-6 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted/40" />
+                    <input 
+                      required 
+                      value={formData.duration} 
+                      onChange={e => setFormData({ ...formData, duration: e.target.value })} 
+                      className="w-full bg-subtle border border-premium-border/50 rounded-2xl pl-14 pr-6 py-4 text-sm font-bold text-text focus:border-accent outline-none" 
+                      placeholder="e.g. 12 Hours 30 Mins" 
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-8">
+                <div className="space-y-3">
+                  <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2">Visual ID (Thumbnail)</label>
+                  <div className="relative group aspect-video rounded-3xl overflow-hidden border-2 border-dashed border-premium-border/50 hover:border-accent/40 bg-subtle/40 transition-all cursor-pointer">
+                    {formData.thumbnail ? (
+                      <>
+                        <img src={formData.thumbnail} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" />
+                        <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-all flex items-center justify-center backdrop-blur-sm">
+                          <div className="p-4 bg-white/10 rounded-full backdrop-blur-md border border-white/20">
+                            <Camera className="w-8 h-8 text-accent" />
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center space-y-4 text-text-muted/40">
+                        <div className="w-16 h-16 rounded-full bg-subtle flex items-center justify-center border border-premium-border/50">
+                          <ImageIcon className="w-8 h-8" />
+                        </div>
+                        <span className="text-[10px] font-black uppercase tracking-widest italic text-accent">INGEST_THUMBNAIL.EXE</span>
+                      </div>
+                    )}
+                    <input type="file" accept="image/*" onChange={handleThumbnailUpload} className="absolute inset-0 opacity-0 cursor-pointer" title="Upload thumbnail" />
+                  </div>
+                </div>
+                
+                <div className="space-y-3">
+                  <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2">Operational Protocol (Short Description)</label>
+                  <textarea 
+                    required 
+                    value={formData.shortDescription} 
+                    onChange={e => setFormData({ ...formData, shortDescription: e.target.value })} 
+                    className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-6 py-4 h-24 resize-none text-sm text-text-muted/60 focus:border-accent outline-none italic leading-relaxed" 
+                    placeholder="Provide a condensed summary for the grid view..." 
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2 text-left block">Curriculum Roadmap (Full Narrative)</label>
+              <textarea 
+                required 
+                value={formData.fullDescription} 
+                onChange={e => setFormData({ ...formData, fullDescription: e.target.value })} 
+                className="w-full bg-subtle border border-premium-border/50 rounded-[2.5rem] px-10 py-10 h-64 resize-none text-lg text-text-muted/80 focus:border-accent outline-none leading-relaxed font-body italic" 
+                placeholder="Detail the complete learning objective, phase structure, and tactical outcomes..." 
+              />
+            </div>
+            
+            <div className="flex justify-center">
+               <button 
+                 type="button"
+                 onClick={() => setActiveStep('curriculum')}
+                 className="px-12 py-5 bg-subtle border border-accent/20 rounded-2xl text-[11px] font-black text-accent uppercase tracking-[0.4em] hover:bg-accent/10 transition-all flex items-center gap-4 italic"
+               >
+                 Initialize Curriculum Segment
+                 <ArrowDown className="w-4 h-4 animate-bounce" />
+               </button>
+            </div>
+          </motion.div>
+        ) : (
+          <motion.div 
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            className="space-y-8"
+          >
+            <div className="bg-accent/5 border border-accent/20 rounded-3xl p-10 flex flex-col md:flex-row items-center justify-between gap-8 group">
+              <div className="space-y-3 text-center md:text-left">
+                 <h4 className="text-3xl font-display font-black text-text italic tracking-tighter uppercase">Curriculum <span className="text-accent underline underline-offset-8 decoration-accent/20">Matrix</span></h4>
+                 <p className="text-xs text-text-muted font-bold uppercase tracking-widest opacity-60">Aggregate Lessons: {formData.lessons?.length || 0} / Sequence Stability Active</p>
+              </div>
+              <button 
+                type="button"
+                onClick={addLesson}
+                className="px-10 py-6 bg-accent text-primary rounded-2xl text-[11px] font-black uppercase tracking-[0.4em] hover:scale-105 transition-all flex items-center gap-4 italic shadow-[0_0_30px_rgba(34,197,94,0.2)]"
+              >
+                <Plus className="w-5 h-5" />
+                <span>Initialize Lesson Segment</span>
+              </button>
+            </div>
+
+            <div className="space-y-6">
+              {(formData.lessons || []).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((lesson, idx) => (
+                <div key={lesson.id || idx} className="flex flex-col md:flex-row items-center p-8 bg-subtle/40 border border-premium-border/30 rounded-[2.5rem] group hover:border-accent/30 transition-all gap-8 backdrop-blur-xl relative overflow-hidden">
+                  <div className="absolute inset-0 bg-premium-grid opacity-5 pointer-events-none"></div>
+                  
+                  <div className="w-20 h-20 bg-dark-card border border-premium-border/50 rounded-3xl flex items-center justify-center font-display font-black text-3xl text-accent mr-2 shadow-inner shrink-0 italic">
+                    {idx + 1}
+                  </div>
+                  
+                  <div className="flex-grow space-y-3 relative z-10 text-center md:text-left">
+                    <h5 className="text-2xl font-display font-black text-text uppercase italic tracking-tight group-hover:text-accent transition-colors truncate max-w-lg">{lesson.title}</h5>
+                    <div className="flex flex-wrap items-center justify-center md:justify-start gap-6 text-[10px] font-black text-text-muted/50 uppercase tracking-[0.3em] italic">
+                      <span className="flex items-center gap-3 bg-secondary px-4 py-2 rounded-full border border-premium-border/50">
+                         {lesson.type === 'VIDEO' ? <Video className="w-4 h-4 text-accent" /> : <Layers className="w-4 h-4 text-accent" />}
+                         <span>{lesson.type}</span>
+                      </span>
+                      {lesson.duration && (
+                        <span className="flex items-center gap-3 bg-secondary px-4 py-2 rounded-full border border-premium-border/50">
+                           <Clock className="w-4 h-4 text-accent" />
+                           <span>{lesson.duration}</span>
+                        </span>
+                      )}
+                      {(lesson.additionalImages?.length || 0) > 0 && (
+                        <span className="flex items-center gap-3 bg-secondary px-4 py-2 rounded-full border border-premium-border/50">
+                           <ImageIcon className="w-4 h-4 text-accent" />
+                           <span>{lesson.additionalImages?.length} Artifacts</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  
+                  <div className="flex items-center space-x-4 relative z-10">
+                    <button type="button" onClick={() => editLesson(idx)} className="p-4 bg-subtle hover:bg-accent/10 text-text-muted hover:text-accent rounded-2xl border border-premium-border/50 hover:border-accent/40 transition-all shadow-lg active:scale-95"><Edit2 className="w-5 h-5" /></button>
+                    <button type="button" onClick={() => removeLesson(idx)} className="p-4 bg-red-500/10 hover:bg-red-500 text-red-500 hover:text-primary rounded-2xl border border-red-500/20 transition-all shadow-lg active:scale-95"><Trash2 className="w-5 h-5" /></button>
+                  </div>
+                </div>
+              ))}
+              {(formData.lessons || []).length === 0 && (
+                <div className="text-center py-32 border-2 border-dashed border-premium-border/30 rounded-[3rem] italic text-text-muted/30 flex flex-col items-center space-y-6 group hover:border-accent/20 transition-all cursor-pointer" onClick={addLesson}>
+                  <div className="w-20 h-20 rounded-full bg-subtle flex items-center justify-center group-hover:text-accent group-hover:scale-110 transition-all">
+                    <Plus className="w-10 h-10" />
+                  </div>
+                  <p className="text-sm font-black uppercase tracking-[0.4em]">Awaiting tactical curriculum ingestion...</p>
+                </div>
+              )}
+            </div>
+            
+            <div className="flex justify-center pt-8">
+               <button 
+                 type="button"
+                 onClick={() => setActiveStep('details')}
+                 className="text-[10px] font-black text-text-muted uppercase tracking-[0.4em] hover:text-accent transition-colors italic flex items-center gap-3"
+               >
+                 <ArrowUp className="w-4 h-4" />
+                 Return to Parameters
+               </button>
+            </div>
+          </motion.div>
+        )}
+
+        <div className="pt-12 border-t border-premium-border/20">
+          <button
+            type="submit"
+            disabled={isSaving}
+            className={`w-full py-8 rounded-[2.5rem] font-black uppercase tracking-[0.5em] text-xs transition-all disabled:opacity-50 shadow-2xl relative overflow-hidden group italic ${
+              isSaving ? 'bg-primary/50 text-text-muted border border-premium-border/20' : 'bg-accent text-primary hover:bg-text hover:text-primary shadow-accent/20'
+            }`}
+          >
+            {isSaving ? (
+              <div className="flex items-center justify-center gap-6">
+                <div className="w-6 h-6 border-2 border-primary/20 border-t-primary rounded-full animate-spin"></div>
+                <span>SYNCHRONIZING_NODE...</span>
+              </div>
+            ) : (
+              <div className="flex items-center justify-center gap-6 relative z-10 transition-transform group-hover:scale-105">
+                <MonitorPlay className="w-6 h-6" />
+                <span>{initialData ? 'Update Track Parameters' : 'Deploy Operational Track'}</span>
+              </div>
+            )}
+          </button>
+        </div>
+      </form>
+
+      {/* Internal Lesson Modal */}
+      <AnimatePresence>
+        {showLessonModal && (
+          <div className="fixed inset-0 z-[150] flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-primary/95 backdrop-blur-2xl"
+              onClick={() => setShowLessonModal(false)}
+            />
+
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 30 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 30 }}
+              className="relative w-full max-w-4xl bg-dark-card border border-premium-border/50 rounded-[2.5rem] p-10 md:p-14 shadow-4xl text-text overflow-y-auto max-h-[85vh] premium-scroll"
+            >
+              <h4 className="text-3xl font-display font-black text-text italic tracking-tighter mb-10 uppercase">
+                {editingLessonIndex !== null ? 'Modify' : 'Initialize'} <span className="text-accent underline underline-offset-8 decoration-accent/20">Lesson</span>
+              </h4>
+              <LessonForm 
+                key={editingLessonIndex !== null ? `edit-${editingLessonIndex}` : 'new'}
+                initialData={editingLessonIndex !== null ? formData.lessons![editingLessonIndex] : null}
+                onSave={handleLessonSave}
+                onCancel={() => setShowLessonModal(false)}
+              />
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function LessonForm({ initialData, onSave, onCancel }: { initialData: Lesson | null, onSave: (data: Lesson) => void, onCancel: () => void }) {
+  const [formData, setFormData] = useState<Lesson>(initialData || {
+    id: '',
+    title: '',
+    description: '',
+    type: 'VIDEO',
+    videoUrl: '',
+    content: '',
+    duration: '',
+    order: 0,
+    additionalImages: []
+  });
+  const [isUploading, setIsUploading] = useState(false);
+  const [isUploadingResource, setIsUploadingResource] = useState(false);
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'VIDEO' | 'IMAGE' | 'RESOURCE') => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    if (type === 'RESOURCE') {
+      setIsUploadingResource(true);
+      const newImages: string[] = [];
+
+      try {
+        for (const file of files) {
+          if (!file.type.startsWith('image/')) continue;
+          const path = `lessons/resources/${Date.now()}_${file.name}`;
+          const url = await storage.uploadFile(file, path);
+          newImages.push(url);
+        }
+
+        setFormData(prev => ({ 
+          ...prev, 
+          additionalImages: [...(prev.additionalImages || []), ...newImages] 
+        }));
+      } catch (err) {
+        console.error("Resource upload failed", err);
+        alert("Failed to upload some images.");
+      } finally {
+        setIsUploadingResource(false);
+      }
+      return;
+    }
+
+    const file = files[0];
+    if (type === 'VIDEO' && !file.type.startsWith('video/')) {
+      alert("Please upload a valid video file.");
+      return;
+    }
+    if (type === 'IMAGE' && !file.type.startsWith('image/')) {
+      alert("Please upload a valid image file.");
+      return;
+    }
+
+    setIsUploading(true);
+    
+    try {
+      const path = `lessons/content/${Date.now()}_${file.name}`;
+      const url = await storage.uploadFile(file, path);
+      
+      if (type === 'IMAGE') {
+        setFormData(prev => ({ ...prev, content: url, type: 'IMAGE' }));
+      } else {
+        setFormData(prev => ({ ...prev, videoUrl: url, type: 'VIDEO' }));
+      }
+    } catch (err) {
+      console.error("Upload failed", err);
+      alert("Upload failed.");
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const removeResource = (index: number) => {
+    const updated = [...(formData.additionalImages || [])];
+    updated.splice(index, 1);
+    setFormData({ ...formData, additionalImages: updated });
+  };
+
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); onSave({ ...formData, id: initialData?.id || Date.now().toString() }); }} className="space-y-12">
+      {/* Step 1: Base Identity */}
+      <section className="space-y-8">
+        <div className="flex items-center gap-4">
+          <div className="w-8 h-8 rounded-full bg-accent/10 border border-accent/20 flex items-center justify-center text-accent text-[10px] font-black italic">01</div>
+          <h4 className="text-sm font-black text-text uppercase tracking-widest italic">Core Information</h4>
+          <div className="h-px flex-grow bg-premium-border/30"></div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="space-y-3">
+            <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2">Lesson Title</label>
+            <input 
+              required 
+              value={formData.title} 
+              onChange={e => setFormData({ ...formData, title: e.target.value })} 
+              className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-6 py-4 text-base font-black text-text focus:border-accent outline-none" 
+              placeholder="e.g. Identifying Value Gaps" 
+            />
+          </div>
+          <div className="space-y-3">
+            <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2">Duration / Scope</label>
+            <input 
+              value={formData.duration || ''} 
+              onChange={e => setFormData({ ...formData, duration: e.target.value })} 
+              className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-6 py-4 text-sm font-bold text-text focus:border-accent outline-none" 
+              placeholder="e.g. 15:42 Mins" 
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Step 2: Media Assets */}
+      <section className="space-y-8">
+        <div className="flex items-center gap-4">
+          <div className="w-8 h-8 rounded-full bg-accent/10 border border-accent/20 flex items-center justify-center text-accent text-[10px] font-black italic">02</div>
+          <h4 className="text-sm font-black text-text uppercase tracking-widest italic">Media Assets</h4>
+          <div className="h-px flex-grow bg-premium-border/30"></div>
+        </div>
+
+        <div className="space-y-6">
+          {/* Video Section */}
+          <div className="bg-subtle/40 border border-premium-border/30 rounded-[2rem] p-8 space-y-6">
+            <label className="text-[11px] font-black text-accent uppercase tracking-[0.4em] italic flex items-center">
+              <Video className="w-4 h-4 mr-3" />
+              Intelligence Broadcast (Video)
+            </label>
+            
+            <div className="space-y-4">
+              <input 
+                type="text"
+                placeholder="Youtube / Vimeo / Direct Video Link..."
+                value={formData.videoUrl || ''}
+                onChange={e => {
+                  const value = e.target.value.trim();
+                  const isVideo = value.length > 0;
+                  setFormData({ 
+                    ...formData, 
+                    videoUrl: value,
+                    type: isVideo ? 'VIDEO' : (formData.content ? 'IMAGE' : 'TEXT')
+                  });
+                }}
+                className="w-full bg-primary/50 border border-premium-border/50 rounded-xl px-6 py-4 text-xs font-mono text-text-muted focus:border-accent outline-none"
+              />
+
+              {formData.videoUrl && (
+                <div className="aspect-video rounded-2xl overflow-hidden border border-premium-border/50 bg-black shadow-inner relative group">
+                  <VideoPlayer url={formData.videoUrl} />
+                  <button 
+                    type="button"
+                    onClick={() => setFormData({ ...formData, videoUrl: '', type: formData.content ? 'IMAGE' : 'TEXT' })}
+                    className="absolute top-4 right-4 p-2 bg-red-500 text-white rounded-lg opacity-0 group-hover:opacity-100 transition-opacity z-20"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+              
+              <div className="relative">
+                <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-premium-border/20"></div></div>
+                <div className="relative flex justify-center text-[8px] font-black italic uppercase tracking-[0.5em] text-text-muted/40">
+                  <span className="bg-secondary px-4">OR DIRECT MICRO-UPLOAD</span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-center border-2 border-dashed border-premium-border/30 rounded-2xl p-10 hover:border-accent/40 transition-all group relative overflow-hidden bg-primary/20">
+                <input 
+                  type="file" 
+                  accept="video/*" 
+                  onChange={e => handleFileUpload(e, 'VIDEO')} 
+                  className="absolute inset-0 opacity-0 cursor-pointer z-10" 
+                />
+                <div className="text-center group-hover:scale-105 transition-transform">
+                  <Upload className={`w-8 h-8 mx-auto mb-4 ${isUploading ? 'text-accent animate-pulse' : 'text-text-muted/60'}`} />
+                  <div className="text-[10px] font-black text-text-muted/80 uppercase tracking-widest italic">
+                    {isUploading ? 'SYNCHRONIZING_BITSTREAM...' : 'DROP_FOOTAGE_HERE'}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Primary Visual Section */}
+          <div className="bg-subtle/40 border border-premium-border/30 rounded-[2rem] p-8 space-y-6">
+             <label className="text-[11px] font-black text-accent uppercase tracking-[0.4em] italic flex items-center">
+              <ImageIcon className="w-4 h-4 mr-3" />
+              Primary Infographic / Asset
+            </label>
+
+            <div className="flex items-center justify-center border-2 border-dashed border-premium-border/30 rounded-2xl p-10 hover:border-accent/40 transition-all group relative overflow-hidden h-48 bg-primary/20">
+               {formData.content && formData.type === 'IMAGE' ? (
+                 <div className="relative w-full h-full group/preview">
+                   <img src={formData.content} className="w-full h-full object-contain" alt="Preview" />
+                   <div className="absolute inset-0 bg-black/60 flex items-center justify-center opacity-0 group-hover/preview:opacity-100 transition-opacity">
+                     <button type="button" onClick={() => setFormData({ ...formData, content: '' })} className="p-4 bg-red-500 rounded-full text-white hover:scale-110 transition-transform">
+                       <Trash2 className="w-6 h-6" />
+                     </button>
+                   </div>
+                 </div>
+               ) : (
+                 <>
+                   <input 
+                    type="file" 
+                    accept="image/*" 
+                    onChange={e => handleFileUpload(e, 'IMAGE')} 
+                    className="absolute inset-0 opacity-0 cursor-pointer z-10" 
+                   />
+                   <div className="text-center group-hover:scale-105 transition-transform">
+                    <ImageIcon className="w-8 h-8 mx-auto mb-4 text-text-muted/60" />
+                    <div className="text-[10px] font-black text-text-muted/80 uppercase tracking-widest italic">UPLOAD_PRIMARY_VISUAL</div>
+                   </div>
+                 </>
+               )}
+            </div>
+          </div>
+
+          {/* Additional Resources */}
+          <div className="bg-subtle/40 border border-premium-border/30 rounded-[2rem] p-8 space-y-6">
+             <label className="text-[11px] font-black text-accent uppercase tracking-[0.4em] italic flex items-center">
+              <Layers className="w-4 h-4 mr-3" />
+              Supporting Artifacts (Gallery)
+            </label>
+
+            <div className="grid grid-cols-4 md:grid-cols-6 gap-4">
+               {formData.additionalImages?.map((img, idx) => (
+                 <div key={idx} className="aspect-square relative rounded-xl border border-premium-border overflow-hidden group">
+                   <img src={img} className="w-full h-full object-cover" alt={`Res ${idx}`} />
+                   <button 
+                    type="button" 
+                    onClick={() => removeResource(idx)}
+                    className="absolute -top-1 -right-1 p-1.5 bg-red-500 text-white rounded-bl-xl opacity-0 group-hover:opacity-100 transition-opacity"
+                   >
+                     <X className="w-3 h-3" />
+                   </button>
+                 </div>
+               ))}
+               <div className="aspect-square border-2 border-dashed border-premium-border/30 rounded-xl flex items-center justify-center hover:border-accent/40 transition-all cursor-pointer relative bg-primary/20">
+                 <input 
+                  type="file" 
+                  multiple 
+                  accept="image/*" 
+                  onChange={e => handleFileUpload(e, 'RESOURCE')} 
+                  className="absolute inset-0 opacity-0 cursor-pointer" 
+                 />
+                 <Plus className={`w-5 h-5 ${isUploadingResource ? 'text-accent animate-spin' : 'text-text-muted/40'}`} />
+               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Step 3: Intelligence Breakdown */}
+      <section className="space-y-8">
+        <div className="flex items-center gap-4">
+          <div className="w-8 h-8 rounded-full bg-accent/10 border border-accent/20 flex items-center justify-center text-accent text-[10px] font-black italic">03</div>
+          <h4 className="text-sm font-black text-text uppercase tracking-widest italic">Operational Narrative</h4>
+          <div className="h-px flex-grow bg-premium-border/30"></div>
+        </div>
+
+        <div className="space-y-3">
+          <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2">Intelligence Breakdown (Markdown Supported)</label>
+          <textarea 
+            value={formData.description} 
+            onChange={e => setFormData({ ...formData, description: e.target.value })} 
+            className="w-full bg-subtle border border-premium-border/50 rounded-3xl px-8 py-8 h-64 resize-none text-base font-medium text-text focus:border-accent outline-none leading-relaxed custom-scrollbar" 
+            placeholder="Structure the technical analysis and core teaching points..." 
+          />
+        </div>
+      </section>
+
+      <div className="flex justify-end gap-6 pt-12 border-t border-premium-border/20">
+        <button 
+          type="button" 
+          onClick={onCancel}
+          className="px-10 py-5 text-[10px] font-black text-text-muted uppercase tracking-[0.3em] hover:text-text transition-colors italic"
+        >
+          Discard Session
+        </button>
+        <button 
+          type="submit"
+          className="px-14 py-5 bg-accent text-primary rounded-xl text-[10px] font-black uppercase tracking-[0.4em] hover:bg-text hover:text-primary transition-all shadow-[0_0_30px_rgba(34,197,94,0.2)] italic"
+        >
+          Synchronize Content
+        </button>
+      </div>
     </form>
   );
 }

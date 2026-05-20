@@ -10,8 +10,10 @@ import {
   writeBatch,
   enableIndexedDbPersistence
 } from 'firebase/firestore';
-import { db, auth, handleFirestoreError, OperationType } from './firebase';
-import { STORAGE_KEYS, SEED_COURSES, SEED_TESTIMONIALS, SEED_LANDING_SECTIONS, SEED_ADS, SEED_ABOUT_SECTIONS, SEED_JOB_OPENINGS } from '../constants';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { db, auth, storage as firebaseStorage, handleFirestoreError, OperationType } from './firebase';
+import { STORAGE_KEYS, SEED_TESTIMONIALS, SEED_LANDING_SECTIONS, SEED_ADS, SEED_ABOUT_SECTIONS, SEED_JOB_OPENINGS, SEED_COURSES } from '../constants';
+import { Lesson } from '../types';
 
 const KEY_MAP: Record<string, string> = {};
 const CACHE: Record<string, any> = {};
@@ -30,14 +32,45 @@ try {
 }
 
 export const storage = {
-  get: async <T>(key: string, forceRefresh = false): Promise<T[]> => {
+  uploadFile: async (file: File, path: string): Promise<string> => {
+    if (!firebaseStorage) {
+      throw new Error("Cloud Storage is not initialized. Please verify your Firebase project has Storage enabled.");
+    }
+    try {
+      const storageRef = ref(firebaseStorage, path);
+      const snapshot = await uploadBytes(storageRef, file);
+      const downloadURL = await getDownloadURL(snapshot.ref);
+      return downloadURL;
+    } catch (error) {
+      console.error('File Upload Error:', error);
+      throw error;
+    }
+  },
+
+  get: async <T>(key: string, forceRefresh = false, limitCount?: number): Promise<T[]> => {
+    if (!key) {
+      console.error('storage.get called with empty key');
+      return [];
+    }
+
     if (CACHE[key] && !forceRefresh) {
       return CACHE[key];
     }
 
     const colName = key;
     try {
-      const q = query(collection(db, colName));
+      let q = query(collection(db, colName));
+      
+      // Auto-limit enquiries to avoid huge fetches if not specified
+      if (key === STORAGE_KEYS.ENQUIRIES && !limitCount) {
+        limitCount = 50;
+      }
+
+      if (limitCount) {
+        const { limit } = await import('firebase/firestore');
+        q = query(q, limit(limitCount));
+      }
+
       const snapshot = await getDocs(q);
       const data = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as T));
       CACHE[key] = data;
@@ -49,6 +82,10 @@ export const storage = {
   },
 
   set: async <T>(key: string, value: T[]) => {
+    if (!key) {
+      console.error('storage.set called with empty key');
+      return;
+    }
     const colName = key;
     try {
       const batch = writeBatch(db);
@@ -66,6 +103,10 @@ export const storage = {
 
   // Added specialized methods for better performance
   saveItem: async <T>(key: string, id: string, data: T) => {
+    if (!key || !id) {
+      console.error('storage.saveItem called with empty key or id', { key, id });
+      return;
+    }
     const colName = key;
     try {
       await setDoc(doc(db, colName, id), data);
@@ -77,6 +118,10 @@ export const storage = {
   },
 
   deleteItem: async (key: string, id: string) => {
+    if (!key || !id) {
+      console.error('storage.deleteItem called with empty key or id', { key, id });
+      return;
+    }
     const colName = key;
     try {
       await deleteDoc(doc(db, colName, id));
@@ -84,6 +129,90 @@ export const storage = {
       delete CACHE[key];
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `${colName}/${id}`);
+    }
+  },
+
+  getLessons: async (courseId: string, force = false): Promise<Lesson[]> => {
+    const cacheKey = `lessons_${courseId}`;
+    if (!force && CACHE[cacheKey]) return CACHE[cacheKey];
+
+    const path = `courses/${courseId}/lessons`;
+    try {
+      // 1. Get sub-collection lessons (Source of Truth)
+      const q = query(collection(db, path), orderBy('order', 'asc'));
+      const snapshot = await getDocs(q);
+      const subLessons = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Lesson));
+      
+      // Optimization: If we have sub-collection lessons, we likely don't need to check legacy doc 
+      // unless subLessons is empty. This saves 1 read per course edit click.
+      let finalLessons = subLessons;
+
+      if (subLessons.length === 0) {
+        const courseDoc = await getDoc(doc(db, 'courses', courseId));
+        if (courseDoc.exists()) {
+          const data = courseDoc.data();
+          if (data && data.lessons && Array.isArray(data.lessons)) {
+            finalLessons = data.lessons;
+          }
+        }
+      }
+      
+      CACHE[cacheKey] = finalLessons;
+      return finalLessons;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, path);
+      return [];
+    }
+  },
+
+  saveLesson: async (courseId: string, lessonId: string, data: Lesson) => {
+    const path = `courses/${courseId}/lessons`;
+    try {
+      await setDoc(doc(db, path, lessonId), data);
+      // Invalidate cache
+      delete CACHE[`lessons_${courseId}`];
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `${path}/${lessonId}`);
+    }
+  },
+
+  syncLessons: async (courseId: string, lessons: Lesson[]) => {
+    const path = `courses/${courseId}/lessons`;
+    try {
+      // 1. Get current lessons from Firestore
+      const snapshot = await getDocs(collection(db, path));
+      const existingIds = snapshot.docs.map(d => d.id);
+      const newIds = new Set(lessons.map(l => l.id));
+
+      // 2. Delete orphans
+      const batch = writeBatch(db);
+      for (const id of existingIds) {
+        if (!newIds.has(id)) {
+          batch.delete(doc(db, path, id));
+        }
+      }
+      
+      // 3. Save/Update current lessons
+      for (const lesson of lessons) {
+        const lessonRef = doc(db, path, lesson.id);
+        batch.set(lessonRef, lesson);
+      }
+
+      await batch.commit();
+      delete CACHE[`lessons_${courseId}`];
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
+  },
+
+  deleteLesson: async (courseId: string, lessonId: string) => {
+    const path = `courses/${courseId}/lessons`;
+    try {
+      await deleteDoc(doc(db, path, lessonId));
+      // Invalidate cache
+      delete CACHE[`lessons_${courseId}`];
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `${path}/${lessonId}`);
     }
   },
 
@@ -120,14 +249,12 @@ export const storage = {
         if (user) {
           try {
             // Check if we need to seed
-            const [courses, sections, aboutSections] = await Promise.all([
-              storage.get(STORAGE_KEYS.COURSES),
+            const [sections, aboutSections] = await Promise.all([
               storage.get(STORAGE_KEYS.LANDING_SECTIONS),
               storage.get(STORAGE_KEYS.ABOUT_SECTIONS)
             ]);
 
-            if (courses.length === 0 || sections.length === 0 || aboutSections.length === 0) {
-              console.log("Empty database or missing sections detected. Seeding initial data...");
+            if (sections.length === 0 || aboutSections.length === 0) {
               
               // Seed admin status for the current user (if we have access to write it)
               if (user.uid) {
@@ -139,10 +266,6 @@ export const storage = {
               }
 
               // Seed everything that is empty
-              if (courses.length === 0) {
-                for (const c of SEED_COURSES) await storage.saveItem(STORAGE_KEYS.COURSES, c.id, c);
-              }
-              
               if (sections.length === 0) {
                 for (const s of SEED_LANDING_SECTIONS) await storage.saveItem(STORAGE_KEYS.LANDING_SECTIONS, s.id, s);
               }
@@ -177,7 +300,11 @@ export const storage = {
                 for (const j of SEED_JOB_OPENINGS) await storage.saveItem(STORAGE_KEYS.JOB_OPENINGS, j.id, j);
               }
 
-              console.log("Seeding complete.");
+              const courses = await storage.get(STORAGE_KEYS.COURSES);
+              if (courses.length === 0) {
+                for (const c of SEED_COURSES) await storage.saveItem(STORAGE_KEYS.COURSES, c.id, c);
+              }
+
               // Reload page to reflect changes if we are on home
               if (window.location.pathname === '/') {
                 window.location.reload();
@@ -193,14 +320,12 @@ export const storage = {
     // Initial check (for when user is already logged in or session persists)
     try {
       if (auth.currentUser) {
-        const [sections, aboutSections, courses] = await Promise.all([
+        const [sections, aboutSections] = await Promise.all([
           storage.get(STORAGE_KEYS.LANDING_SECTIONS),
-          storage.get(STORAGE_KEYS.ABOUT_SECTIONS),
-          storage.get(STORAGE_KEYS.COURSES)
+          storage.get(STORAGE_KEYS.ABOUT_SECTIONS)
         ]);
 
-        if (sections.length === 0 || aboutSections.length === 0 || courses.length === 0) {
-          console.log("Current user detected with empty database/sections. Seeding...");
+        if (sections.length === 0 || aboutSections.length === 0) {
           
           // Try to set admin for current user if it doesn't exist
           try {
@@ -217,11 +342,9 @@ export const storage = {
           if (aboutSections.length === 0) {
             for (const s of SEED_ABOUT_SECTIONS) await storage.saveItem(STORAGE_KEYS.ABOUT_SECTIONS, s.id, s);
           }
-          if (courses.length === 0) {
-            for (const c of SEED_COURSES) await storage.saveItem(STORAGE_KEYS.COURSES, c.id, c);
-          }
           for (const t of SEED_TESTIMONIALS) await storage.saveItem(STORAGE_KEYS.TESTIMONIALS, t.id, t);
           for (const a of SEED_ADS) await storage.saveItem(STORAGE_KEYS.ADS, a.id, a);
+          for (const c of SEED_COURSES) await storage.saveItem(STORAGE_KEYS.COURSES, c.id, c);
           
           // Seed settings if missing
           const live = await storage.getSettings(STORAGE_KEYS.LIVE_SESSION);

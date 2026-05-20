@@ -45,7 +45,7 @@ export default function FAQ() {
     : faqs.filter(f => f.category === activeCategory);
 
   return (
-    <div className="bg-primary min-h-screen pt-32 pb-24 relative overflow-hidden text-white">
+    <div className="bg-primary min-h-screen pt-32 pb-24 relative overflow-hidden text-text">
       <div className="absolute inset-0 bg-premium-grid opacity-10 pointer-events-none"></div>
       
       <div className="max-w-4xl mx-auto px-4 relative z-10">
@@ -55,19 +55,19 @@ export default function FAQ() {
              initial={{ opacity: 0, y: 20 }}
              animate={{ opacity: 1, y: 0 }}
            >
-              <div className="inline-flex items-center space-x-3 px-4 py-1.5 border border-white/10 bg-white/5 backdrop-blur-md rounded-full text-accent mb-8 italic">
+              <div className="inline-flex items-center space-x-3 px-4 py-1.5 border border-premium-border bg-subtle backdrop-blur-md rounded-full text-accent mb-8 italic">
                 <HelpCircle className="w-4 h-4" />
                 <span className="text-[10px] font-black uppercase tracking-[0.4em]">Support Protocol</span>
               </div>
-              <h1 className="text-6xl md:text-8xl font-display font-black text-white mb-8 tracking-tight italic uppercase">
+              <h1 className="text-3xl md:text-5xl font-display font-medium text-text mb-8 tracking-tight uppercase leading-[1.1] break-words">
                 FREQUENTLY ASKED <br/><span className="text-accent">QUESTIONS</span>
               </h1>
-              <p className="text-gray-400 text-xl font-body max-w-2xl mx-auto leading-relaxed">Everything you need to know about the TradePool ecosystem and our institutional education tracks.</p>
+              <p className="text-text-muted text-xl font-sans max-w-2xl mx-auto leading-relaxed">Everything you need to know about the TradePool ecosystem and our institutional education tracks.</p>
            </motion.div>
         </section>
 
         {/* Categories */}
-        <div className="flex bg-white/5 border border-white/10 p-2 rounded-xl mb-16 backdrop-blur-md">
+        <div className="grid grid-cols-2 lg:flex bg-subtle border border-premium-border p-2 rounded-xl mb-16 backdrop-blur-md">
            {[
              { id: 'all', label: 'All Intel', icon: Globe },
              { id: 'platform', label: 'Terminal', icon: MessageSquare },
@@ -79,12 +79,12 @@ export default function FAQ() {
                onClick={() => { setActiveCategory(cat.id as any); setOpenIndex(null); }}
                className={`flex-1 flex items-center justify-center space-x-3 py-4 rounded-lg text-[10px] font-black uppercase tracking-[0.2em] transition-all duration-300 ${
                  activeCategory === cat.id 
-                 ? 'bg-accent text-primary shadow-[0_0_20px_rgba(234,179,8,0.2)]' 
-                 : 'text-gray-500 hover:text-white'
+                 ? 'bg-accent text-primary shadow-[0_0_20px_rgba(34,197,94,0.2)]' 
+                 : 'text-text-muted hover:text-text'
                }`}
              >
                <cat.icon className="w-4 h-4" />
-               <span className="hidden sm:inline italic">{cat.label}</span>
+               <span className="hidden md:inline italic">{cat.label}</span>
              </button>
            ))}
         </div>
@@ -97,10 +97,10 @@ export default function FAQ() {
                    onClick={() => setOpenIndex(openIndex === i ? null : i)}
                    className="w-full px-10 py-8 flex items-center justify-between text-left transition-colors duration-300"
                 >
-                   <span className={`font-display font-black text-2xl uppercase italic tracking-tight transition-colors duration-300 ${openIndex === i ? 'text-accent' : 'text-white'}`}>
+                   <span className={`font-display font-black text-2xl uppercase italic tracking-tight transition-colors duration-300 ${openIndex === i ? 'text-accent' : 'text-text'}`}>
                       {faq.q}
                    </span>
-                   <div className={`w-10 h-10 rounded-full flex items-center justify-center border transition-all duration-500 ${openIndex === i ? 'bg-accent border-accent rotate-180 text-primary' : 'bg-white/5 border-white/10 text-gray-500'}`}>
+                   <div className={`w-10 h-10 rounded-full flex items-center justify-center border transition-all duration-500 ${openIndex === i ? 'bg-accent border-accent rotate-180 text-primary' : 'bg-subtle border-premium-border text-text-muted'}`}>
                       <ChevronDown className="w-5 h-5" />
                    </div>
                 </button>
@@ -112,8 +112,8 @@ export default function FAQ() {
                         exit={{ height: 0, opacity: 0 }}
                         className="px-10 pb-10"
                      >
-                        <div className="pt-8 border-t border-white/5">
-                           <p className="text-gray-400 leading-relaxed text-lg font-body">
+                        <div className="pt-8 border-t border-premium-border">
+                           <p className="text-text-muted leading-relaxed text-lg font-body">
                               {faq.a}
                            </p>
                         </div>
@@ -125,20 +125,20 @@ export default function FAQ() {
         </div>
 
         {/* Still Have Questions? */}
-        <div className="mt-32 premium-card p-12 md:p-20 text-center relative overflow-hidden bg-black border-accent/20">
+        <div className="mt-32 premium-card p-12 md:p-20 text-center relative overflow-hidden bg-subtle border-accent/20">
            <div className="absolute inset-0 bg-premium-grid opacity-10"></div>
            <div className="absolute top-0 right-0 w-96 h-96 bg-accent/5 blur-[120px] rounded-full"></div>
            
            <div className="relative z-10">
               <span className="text-accent text-[10px] font-black uppercase tracking-[0.4em] mb-8 block italic">Support Desk</span>
-              <h3 className="text-4xl md:text-5xl font-display font-black text-white italic mb-6 uppercase tracking-tight">STILL HAVE <span className="text-accent">ENQUIRIES?</span></h3>
-              <p className="text-gray-400 text-lg mb-12 max-w-xl mx-auto font-body leading-relaxed">If you cannot find the intelligence you require, our elite support desk is standing by to assist your transition.</p>
+              <h3 className="text-4xl md:text-5xl font-display font-black text-text italic mb-6 uppercase tracking-tight">STILL HAVE <span className="text-accent">ENQUIRIES?</span></h3>
+              <p className="text-text-muted text-lg mb-12 max-w-xl mx-auto font-body leading-relaxed">If you cannot find the intelligence you require, our elite support desk is standing by to assist your transition.</p>
               
               <div className="flex flex-wrap justify-center gap-8">
-                <a href="mailto:support@tradepoolacademy.com" className="px-14 py-6 bg-accent text-primary rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:bg-white hover:scale-105 transition-all shadow-[0_0_30px_rgba(234,179,8,0.2)]">
+                <a href="mailto:support@tradepoolacademy.com" className="px-14 py-6 bg-accent text-primary rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:bg-text hover:text-primary transition-all shadow-[0_0_30px_rgba(34,197,94,0.2)]">
                   Open Support Ticket
                 </a>
-                <Link to="/contact" className="px-14 py-6 border border-white/20 text-white rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:bg-white/5 transition-all">
+                <Link to="/contact" className="px-14 py-6 border border-premium-border text-text rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:bg-subtle transition-all">
                   Contact The Desk
                 </Link>
               </div>

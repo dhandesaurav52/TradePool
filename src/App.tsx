@@ -2,23 +2,28 @@ import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-route
 import { useEffect } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { storage } from './lib/storage';
+import { AuthProvider } from './lib/AuthContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 
 // Pages
 import Home from './pages/Home';
-import Courses from './pages/Courses';
 import About from './pages/About';
-import Blog from './pages/Blog';
 import Contact from './pages/Contact';
 import Admin from './pages/Admin';
-import CourseDetails from './pages/CourseDetails';
+import Profile from './pages/Profile';
+import Settings from './pages/Settings';
+import ForgotPassword from './pages/ForgotPassword';
 import Terms from './pages/Terms';
 import Privacy from './pages/Privacy';
 import FAQ from './pages/FAQ';
 import Education from './pages/Education';
 import Careers from './pages/Careers';
 import DisclaimerPage from './pages/DisclaimerPage';
+import Courses from './pages/Courses';
+import CourseDetails from './pages/CourseDetails';
+import Learn from './pages/Learn';
+import MyCourses from './pages/MyCourses';
 
 function AnimatedRoutes() {
   const location = useLocation();
@@ -34,17 +39,21 @@ function AnimatedRoutes() {
       >
         <Routes location={location}>
           <Route path="/" element={<Home />} />
-          <Route path="/courses" element={<Courses />} />
-          <Route path="/courses/:id" element={<CourseDetails />} />
           <Route path="/about" element={<About />} />
-          <Route path="/blog" element={<Blog />} />
           <Route path="/contact" element={<Contact />} />
           <Route path="/admin" element={<Admin />} />
+          <Route path="/profile" element={<Profile />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/terms" element={<Terms />} />
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/faq" element={<FAQ />} />
           <Route path="/education" element={<Education />} />
           <Route path="/careers" element={<Careers />} />
+          <Route path="/courses" element={<Courses />} />
+          <Route path="/courses/:courseId" element={<CourseDetails />} />
+          <Route path="/my-courses" element={<MyCourses />} />
+          <Route path="/learn/:courseId" element={<Learn />} />
           <Route path="/disclaimer" element={<DisclaimerPage />} />
         </Routes>
       </motion.div>
@@ -52,25 +61,51 @@ function AnimatedRoutes() {
   );
 }
 
+function Layout({ children }: { children: React.ReactNode }) {
+  const location = useLocation();
+  const isLearnPage = location.pathname.startsWith('/learn/');
+
+  return (
+    <div className="flex flex-col min-h-screen bg-primary font-sans overflow-x-hidden">
+      {!isLearnPage && <Navbar />}
+      
+      <main className={`flex-grow w-full ${isLearnPage ? '' : 'pt-[107px]'} mx-auto`}>
+        <div className={isLearnPage ? '' : "max-w-7xl mx-auto w-full"}>
+          {children}
+        </div>
+      </main>
+
+      {!isLearnPage && <Footer />}
+    </div>
+  );
+}
+
 export default function App() {
   useEffect(() => {
+    // Initialize storage
     const initStorage = async () => {
       await storage.init();
     };
     initStorage();
+
+    // Initialize theme
+    const savedTheme = localStorage.getItem('theme') || 'light';
+    if (savedTheme === 'light') {
+      document.documentElement.classList.add('light');
+      document.documentElement.classList.remove('dark');
+    } else {
+      document.documentElement.classList.add('dark');
+      document.documentElement.classList.remove('light');
+    }
   }, []);
 
   return (
     <Router>
-      <div className="flex flex-col min-h-screen bg-white font-sans overflow-x-hidden">
-        <Navbar />
-        
-        <main className="flex-grow pt-16">
+      <AuthProvider>
+        <Layout>
           <AnimatedRoutes />
-        </main>
-
-        <Footer />
-      </div>
+        </Layout>
+      </AuthProvider>
     </Router>
   );
 }
