@@ -11,12 +11,21 @@ export default function About() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const fetchData = async () => {
-      const data = await storage.get<LandingPageSection>(STORAGE_KEYS.ABOUT_SECTIONS);
+    const fetchData = async (forceRefresh = false) => {
+      const data = await storage.get<LandingPageSection>(STORAGE_KEYS.ABOUT_SECTIONS, forceRefresh);
       setSections(data.sort((a, b) => a.order - b.order));
       setLoading(false);
     };
     fetchData();
+
+    const handleDbSeeded = () => {
+      fetchData(true);
+    };
+
+    window.addEventListener('db-seeded', handleDbSeeded);
+    return () => {
+      window.removeEventListener('db-seeded', handleDbSeeded);
+    };
   }, []);
 
   if (loading) {

@@ -24,6 +24,7 @@ import Courses from './pages/Courses';
 import CourseDetails from './pages/CourseDetails';
 import Learn from './pages/Learn';
 import MyCourses from './pages/MyCourses';
+import LiveFeed from './pages/LiveFeed';
 
 function AnimatedRoutes() {
   const location = useLocation();
@@ -55,6 +56,7 @@ function AnimatedRoutes() {
           <Route path="/my-courses" element={<MyCourses />} />
           <Route path="/learn/:courseId" element={<Learn />} />
           <Route path="/disclaimer" element={<DisclaimerPage />} />
+          <Route path="/live-feed" element={<LiveFeed />} />
         </Routes>
       </motion.div>
     </AnimatePresence>
@@ -69,7 +71,7 @@ function Layout({ children }: { children: React.ReactNode }) {
     <div className="flex flex-col min-h-screen bg-primary font-sans overflow-x-hidden">
       {!isLearnPage && <Navbar />}
       
-      <main className={`flex-grow w-full ${isLearnPage ? '' : 'pt-[107px]'} mx-auto`}>
+      <main className={`flex-grow w-full ${isLearnPage ? '' : 'pt-[88px]'} mx-auto`}>
         <div className={isLearnPage ? '' : "max-w-7xl mx-auto w-full"}>
           {children}
         </div>

@@ -15,14 +15,14 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const loadData = async () => {
+    const loadData = async (forceRefresh = false) => {
       setLoading(true);
       try {
         const [l, a, t, live] = await Promise.all([
-          storage.get<LandingPageSection>(STORAGE_KEYS.LANDING_SECTIONS),
-          storage.get<Advertisement>(STORAGE_KEYS.ADS),
-          storage.get<Testimonial>(STORAGE_KEYS.TESTIMONIALS),
-          storage.getSettings(STORAGE_KEYS.LIVE_SESSION)
+          storage.get<LandingPageSection>(STORAGE_KEYS.LANDING_SECTIONS, forceRefresh),
+          storage.get<Advertisement>(STORAGE_KEYS.ADS, forceRefresh),
+          storage.get<Testimonial>(STORAGE_KEYS.TESTIMONIALS, forceRefresh),
+          storage.getSettings(STORAGE_KEYS.LIVE_SESSION, forceRefresh)
         ]);
         
         setSections(l.sort((a, b) => a.order - b.order));
@@ -35,6 +35,15 @@ export default function Home() {
     };
 
     loadData();
+
+    const handleDbSeeded = () => {
+      loadData(true);
+    };
+
+    window.addEventListener('db-seeded', handleDbSeeded);
+    return () => {
+      window.removeEventListener('db-seeded', handleDbSeeded);
+    };
   }, []);
 
   const transformMediaUrl = (url: string, type: 'image' | 'video' | 'youtube') => {
@@ -522,32 +531,77 @@ function MediaSlider({ media, style, transformUrl }: { media: LandingMedia[], st
     }
   }, [media.length, style]);
 
-  const currentMedia = media[index];
-  const currentUrl = transformUrl(currentMedia.url, currentMedia.type);
-
   return (
-    <div className="relative w-full h-full overflow-hidden group">
-      <AnimatePresence mode="wait">
-        <motion.div
-           key={index}
-           initial={{ opacity: 0, x: style === 'slider' ? 50 : 0 }}
-           animate={{ opacity: 1, x: 0 }}
-           exit={{ opacity: 0, x: style === 'slider' ? -50 : 0 }}
-           transition={{ duration: 0.5 }}
-           className="w-full h-full"
-        >
-          {currentMedia.type === 'image' ? (
-             <img src={currentUrl} className="w-full h-full object-cover" alt="" referrerPolicy="no-referrer" />
-          ) : (
-             <iframe src={currentUrl} className="w-full h-full border-0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
-          )}
-        </motion.div>
-      </AnimatePresence>
+    <div className="relative w-full h-full overflow-hidden group bg-transparent">
+      {/* Background container or placeholder so it's never raw black if loading */}
+      <div className="absolute inset-0 bg-transparent flex items-center justify-center z-0">
+        <div className="w-8 h-8 border border-accent/20 border-t-accent rounded-full animate-spin" />
+      </div>
+
+      {media.map((item, idx) => {
+        const url = transformUrl(item.url, item.type);
+        const isActive = idx === index;
+
+        return (
+          <div
+            key={idx}
+            className={`absolute inset-0 transition-opacity duration-[1000ms] ease-in-out ${
+              isActive 
+                ? 'opacity-100 z-10 pointer-events-auto' 
+                : 'opacity-0 z-0 pointer-events-none'
+            }`}
+          >
+            {item.type === 'image' ? (
+              <img 
+                src={url} 
+                className="w-full h-full object-cover" 
+                alt="" 
+                referrerPolicy="no-referrer"
+                loading="eager"
+              />
+            ) : isActive ? (
+              <iframe 
+                src={url} 
+                className="w-full h-full border-0" 
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
+                allowFullScreen 
+              />
+            ) : null}
+          </div>
+        );
+      })}
       
-      {style !== 'auto-scroll' && (
-        <div className="absolute inset-0 flex items-center justify-between p-4 opacity-0 group-hover:opacity-100 transition-opacity">
-           <button onClick={() => setIndex(i => (i - 1 + media.length) % media.length)} className="p-2 bg-subtle/40 backdrop-blur-md rounded-full text-text hover:bg-accent hover:text-primary transition-all"><ChevronLeft /></button>
-           <button onClick={() => setIndex(i => (i + 1) % media.length)} className="p-2 bg-subtle/40 backdrop-blur-md rounded-full text-text hover:bg-accent hover:text-primary transition-all"><ChevronRight /></button>
+      {style !== 'auto-scroll' && media.length > 1 && (
+        <div className="absolute inset-0 flex items-center justify-between p-4 z-20 opacity-0 group-hover:opacity-100 transition-opacity">
+          <button 
+            type="button"
+            onClick={() => setIndex(i => (i - 1 + media.length) % media.length)} 
+            className="p-2 bg-zinc-950/70 backdrop-blur-md rounded-full text-text hover:bg-accent hover:text-primary transition-all border border-zinc-900"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <button 
+            type="button"
+            onClick={() => setIndex(i => (i + 1) % media.length)} 
+            className="p-2 bg-zinc-950/70 backdrop-blur-md rounded-full text-text hover:bg-accent hover:text-primary transition-all border border-zinc-900"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+        </div>
+      )}
+
+      {media.length > 1 && (
+        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex space-x-1.5 bg-zinc-950/60 px-2.5 py-1.5 rounded-full backdrop-blur-md border border-zinc-900">
+          {media.map((_, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => setIndex(idx)}
+              className={`w-1.5 h-1.5 rounded-full transition-all duration-300 ${
+                idx === index ? 'bg-accent w-3.5' : 'bg-zinc-650 hover:bg-zinc-400'
+              }`}
+            />
+          ))}
         </div>
       )}
     </div>

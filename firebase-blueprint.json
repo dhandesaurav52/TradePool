@@ -121,6 +121,34 @@
         "order": { "type": "integer" }
       },
       "required": ["id", "title", "type", "order"]
+    },
+    "BroadcastMessage": {
+      "title": "Broadcast Message",
+      "description": "Premium real-time broadcast posts, news, alerts, and trading terminal signals",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string", "enum": ["signal", "alert", "image", "tip"] },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "createdAt": { "type": "object" },
+        "createdBy": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "signalData": {
+          "type": "object",
+          "properties": {
+            "pair": { "type": "string" },
+            "action": { "type": "string", "enum": ["BUY", "SELL"] },
+            "entry": { "type": "string" },
+            "sl": { "type": "string" },
+            "tp": { "type": "string" },
+            "risk": { "type": "string" },
+            "note": { "type": "string" }
+          }
+        }
+      },
+      "required": ["id", "type", "title", "message", "createdBy"]
     }
   },
   "firestore": {
@@ -159,6 +187,10 @@
     "/courses/{courseId}/lessons/{lessonId}": {
       "schema": "Lesson",
       "description": "Sub-collection of lessons for each course"
+    },
+    "/broadcast_messages/{messageId}": {
+      "schema": "BroadcastMessage",
+      "description": "Telegram-style signal or announcement from Admins"
     }
   }
 }

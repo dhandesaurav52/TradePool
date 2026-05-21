@@ -7,6 +7,41 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Tradepool Academy</title>
+    <script>
+      // Gracefully swallow unhandled cross-origin or third-party widget errors inside the iframe sandbox
+      window.addEventListener('error', function(event) {
+        if (
+          event.message === 'Script error.' ||
+          event.message === 'Uncaught Script error.' ||
+          (event.filename && (
+            event.filename.includes('tradingview') ||
+            event.filename.includes('razorpay') ||
+            event.filename.includes('checkout')
+          ))
+        ) {
+          event.stopImmediatePropagation();
+          event.preventDefault();
+          return true;
+        }
+      }, true);
+      
+      // Swallow unhandled promise rejections originating from widgets
+      window.addEventListener('unhandledrejection', function(event) {
+        const msg = event.reason && event.reason.message;
+        if (
+          msg && 
+          (typeof msg === 'string' && (
+            msg.includes('Script error.') ||
+            msg.includes('tradingview') ||
+            msg.includes('razorpay') ||
+            msg.includes('checkout')
+          ))
+        ) {
+          event.stopImmediatePropagation();
+          event.preventDefault();
+        }
+      });
+    </script>
   </head>
   <body>
     <div id="root"></div>

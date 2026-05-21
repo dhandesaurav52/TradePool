@@ -8,6 +8,7 @@ import { useMarketData } from '../hooks/useMarketData';
 import { useAuth } from '../lib/AuthContext';
 
 const NAV_LINKS = [
+  { name: 'Levels & Signals', path: '/live-feed', icon: Radio },
   { name: 'Courses', path: '/courses', icon: BookOpen },
   { name: 'About', path: '/about', icon: Info },
   { name: 'Contact', path: '/contact', icon: Phone },
@@ -18,7 +19,8 @@ export default function Navbar() {
   const [liveSession, setLiveSession] = useState<{ active: boolean; link: string; title: string } | null>(null);
   const { user, isAdmin, login, logout } = useAuth();
   const location = useLocation();
-  const marketData = useMarketData();
+  const { marketData, apiStatus } = useMarketData();
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -77,44 +79,108 @@ export default function Navbar() {
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 flex flex-col">
       {/* Ticker Tape */}
-      <div className="bg-dark-card/30 border-b border-premium-border/50 py-1.5 overflow-hidden backdrop-blur-xl relative z-10 transition-colors">
-        <div className="flex animate-ticker whitespace-nowrap">
-          {[...marketData, ...marketData, ...marketData, ...marketData].map((item, i) => (
-            <div key={i} className="flex items-center space-x-4 px-10 border-r border-premium-border/30 group">
-              <div className="flex items-center space-x-2">
-                <div className={`w-1 h-1 rounded-full ${item.up ? 'bg-pool-green' : 'bg-red-500'}`} />
-                <span className="mono-label group-hover:text-text transition-colors !text-[9px]">{item.pair}</span>
+      <div className="bg-dark-card/30 border-b border-premium-border/50 overflow-hidden backdrop-blur-xl relative z-10 transition-colors flex items-center h-8">
+        {/* Scrolling Ticker region */}
+        <div className="flex-grow overflow-hidden relative">
+          <div className="flex animate-ticker whitespace-nowrap">
+            {[...marketData, ...marketData, ...marketData, ...marketData].map((item, i) => (
+              <div key={i} className="flex items-center space-x-3.5 px-8 border-r border-premium-border/20 group py-1 select-none">
+                <div className="flex items-center space-x-2">
+                  <span className={`text-[8.5px] px-1 py-0.5 rounded font-black ${
+                    item.up 
+                      ? 'bg-pool-green/10 text-pool-green border border-pool-green/20' 
+                      : 'bg-red-500/10 text-red-500 border border-red-500/20'
+                  }`}>
+                    {item.up ? '▲' : '▼'}
+                  </span>
+                  <span className="mono-label group-hover:text-text transition-colors !text-[9.5px] font-bold">{item.pair}</span>
+                </div>
+                <span className="text-[10.5px] font-mono text-text tabular-nums opacity-90 tracking-tight">
+                  {item.price}
+                </span>
+                <span className={`text-[10px] font-mono font-bold tracking-tight ${item.up ? 'text-pool-green' : 'text-red-500'}`}>
+                  {item.change}
+                </span>
               </div>
-              <span className="text-[10px] font-mono text-text tabular-nums opacity-80">
-                {item.price}
+            ))}
+          </div>
+        </div>
+
+        {/* API Diagnostic Status Indicators - Floating Far Right */}
+        <div className="flex-shrink-0 flex items-center h-full border-l border-premium-border/50 bg-primary/95 px-3 md:px-4 space-x-2 md:space-x-3 backdrop-blur-md relative z-20">
+          {/* Crypto Diagnostic Bulb */}
+          <div 
+            className="flex items-center cursor-help group/diag relative"
+            title={apiStatus.crypto === 'connected' ? "Crypto: Live feed synced via Binance WebSocket" : "Crypto: Reconnecting websocket stream..."}
+          >
+            <span className="text-[8px] font-mono tracking-wider text-text-muted/70 uppercase mr-1.5 hidden md:inline">CRYPTO</span>
+            <span className="relative flex h-2 w-2">
+              {apiStatus.crypto === 'connected' && (
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              )}
+              <span className={`relative inline-flex rounded-full h-2 w-2 ${
+                apiStatus.crypto === 'connected' ? 'bg-pool-green' : apiStatus.crypto === 'connecting' ? 'bg-amber-400' : 'bg-rose-500'
+              }`}></span>
+            </span>
+          </div>
+
+          <div className="w-[1px] h-3 bg-premium-border/40" />
+
+          {/* Forex/Indices Diagnostic Bulb */}
+          <div 
+            className="flex items-center cursor-help group/diag relative"
+            title={
+              apiStatus.fiat === 'success' 
+                ? "Fiat: Synced via Server Proxy (FCS API active)" 
+                : apiStatus.fiat === 'fetching' 
+                  ? "Fiat: Requesting latest quotes..." 
+                  : `Fiat: Using local simulated fallback. ${apiStatus.lastError || 'FCS key not configured.'}`
+            }
+          >
+            <span className="text-[8px] font-mono tracking-wider text-text-muted/70 uppercase mr-1.5 hidden md:inline">FOREX/INDICES</span>
+            <span className="relative flex h-2 w-2">
+              {apiStatus.fiat === 'fetching' && (
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
+              )}
+              {apiStatus.fiat === 'success' && (
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              )}
+              <span className={`relative inline-flex rounded-full h-2 w-2 ${
+                apiStatus.fiat === 'success' 
+                  ? 'bg-pool-green' 
+                  : (apiStatus.fiat === 'fetching' ? 'bg-blue-400' : (apiStatus.fiat === 'error' ? 'bg-rose-500' : 'bg-amber-400'))
+              }`}></span>
+            </span>
+            
+            {/* Warning or simulate text label */}
+            {(apiStatus.fiat === 'fallback' || apiStatus.fiat === 'error') && (
+              <span className="ml-1 text-[7.5px] font-black text-amber-500/80 border border-amber-500/20 px-0.5 rounded leading-none uppercase">
+                SIM
               </span>
-              <span className={`text-[10px] font-bold tracking-tight ${item.up ? 'text-pool-green' : 'text-red-500'}`}>
-                {item.change}
-              </span>
-            </div>
-          ))}
+            )}
+          </div>
         </div>
       </div>
 
       <div className="bg-primary/80 backdrop-blur-xl border-b border-premium-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-20">
-            <div className="flex items-center space-x-6">
-              <Link to="/" className="flex items-center space-x-3 group">
-                <div className="relative w-16 h-16 flex items-center justify-center">
+          <div className="flex items-center justify-between h-[60px]">
+            <div className="flex items-center space-x-4">
+              <Link to="/" className="flex items-center space-x-2.5 group">
+                <div className="relative w-11 h-11 flex items-center justify-center">
                   <img 
                     src={LOGO_URL} 
-                    className="w-full h-full object-contain group-hover:scale-110 transition-transform" 
+                    className="w-full h-full object-contain group-hover:scale-105 transition-transform" 
                     alt=""
                     onError={(e) => (e.currentTarget.style.display = 'none')}
                     referrerPolicy="no-referrer"
                   />
                 </div>
                 <div className="flex flex-col">
-                  <span className="text-2xl md:text-3xl font-display font-medium tracking-tighter leading-none">
+                  <span className="text-lg md:text-xl font-display font-medium tracking-tighter leading-none">
                     <span className="text-text">TRADE</span><span className="text-pool-green">POOL</span>
                   </span>
-                  <span className="mono-label !text-[10px] leading-none mt-1">Architects of Capital</span>
+                  <span className="mono-label !text-[8.5px] leading-none mt-0.5">Architects of Capital</span>
                 </div>
               </Link>
 
@@ -229,13 +295,13 @@ export default function Navbar() {
                 <div className="flex flex-col items-center">
                   <button
                     onClick={login}
-                    className="bg-accent text-primary px-8 py-3 rounded-full mono-label !text-[11px] hover:brightness-110 transition-all shadow-xl shadow-accent/10"
+                    className="bg-accent text-primary px-5 py-1.5 rounded-full mono-label !text-[10px] hover:brightness-110 transition-all shadow-lg shadow-accent/5"
                   >
                     Free Access
                   </button>
                   <Link
                     to="/forgot-password"
-                    className="mono-label !text-[10px] text-text-muted hover:text-accent transition-colors mt-2"
+                    className="mono-label !text-[8px] text-text-muted hover:text-accent transition-colors mt-1"
                   >
                     Restore Credentials
                   </Link>

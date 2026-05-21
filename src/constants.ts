@@ -13,7 +13,8 @@ export const STORAGE_KEYS = {
   ABOUT_SECTIONS: "aboutSections",
   JOB_OPENINGS: "jobOpenings",
   COURSES: "courses",
-  ENROLLMENTS: "enrollments"
+  ENROLLMENTS: "enrollments",
+  BROADCAST_MESSAGES: "broadcast_messages"
 };
 
 export const SEED_COURSES = [

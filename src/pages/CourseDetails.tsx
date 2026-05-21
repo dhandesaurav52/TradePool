@@ -26,17 +26,23 @@ export default function CourseDetails() {
   const { user, isAdmin } = useAuth();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    // Load Razorpay Script
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.async = true;
-    document.body.appendChild(script);
-
-    return () => {
-      document.body.removeChild(script);
-    };
-  }, []);
+  const loadRazorpayScript = () => {
+    return new Promise<boolean>((resolve) => {
+      if (window.Razorpay) {
+        resolve(true);
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.async = true;
+      script.onload = () => resolve(true);
+      script.onerror = () => {
+        console.warn('Razorpay script load blocked or failed.');
+        resolve(false);
+      };
+      document.body.appendChild(script);
+    });
+  };
 
   useEffect(() => {
     const fetchCourse = async () => {
@@ -102,6 +108,13 @@ export default function CourseDetails() {
     setIsProcessing(true);
 
     try {
+      const isScriptLoaded = await loadRazorpayScript();
+      if (!isScriptLoaded) {
+        alert('Failed to load payment gateway (Razorpay). Please check your internet connection/sandbox permissions.');
+        setIsProcessing(false);
+        return;
+      }
+
       // 1. Create Order on backend
       const response = await fetch('/api/razorpay/order', {
         method: 'POST',
@@ -188,6 +201,35 @@ export default function CourseDetails() {
     } catch (error) {
       console.error('Payment Initialization Error:', error);
       alert('Failed to initialize payment.');
+      setIsProcessing(false);
+    }
+  };
+
+  const handleFreeEnroll = async () => {
+    if (!user) {
+      navigate('/admin');
+      return;
+    }
+
+    if (!course) return;
+
+    setIsProcessing(true);
+
+    try {
+      await addDoc(collection(db, STORAGE_KEYS.ENROLLMENTS), {
+        userId: user.uid,
+        courseId: course.id,
+        enrolledAt: new Date().toISOString(),
+        paymentId: 'free_access_protocol',
+        orderId: 'free_access_protocol',
+      });
+
+      setIsEnrolled(true);
+      setIsProcessing(false);
+      navigate(`/learn/${course.id}`);
+    } catch (error) {
+      console.error('Free Enrollment Error:', error);
+      alert('Failed to authorize free track access.');
       setIsProcessing(false);
     }
   };
@@ -342,10 +384,16 @@ export default function CourseDetails() {
                 <div className="absolute top-0 right-0 w-32 h-32 bg-accent/10 rounded-full blur-3xl -mr-16 -mt-16" />
                 
                 <div className="relative z-10">
-                  <div className="text-xs font-black text-text-muted uppercase tracking-[0.3em] mb-2">Institutional Access</div>
+                  <div className="text-xs font-black text-text-muted uppercase tracking-[0.3em] mb-2">
+                    {course.isFree || course.price === '0' ? 'Open Access' : 'Institutional Access'}
+                  </div>
                   <div className="flex items-end gap-2 mb-8">
-                    <span className="text-5xl font-display font-black text-text italic tracking-tighter">₹{course.price}</span>
-                    <span className="text-text-muted font-mono text-sm mb-2">/ One-time</span>
+                    <span className="text-5xl font-display font-black text-text italic tracking-tighter">
+                      {course.isFree || course.price === '0' ? 'FREE' : `₹${course.price}`}
+                    </span>
+                    <span className="text-text-muted font-mono text-sm mb-2">
+                      {course.isFree || course.price === '0' ? '/ Zero Cost' : '/ One-time'}
+                    </span>
                   </div>
 
                   {isEnrolled ? (
@@ -355,6 +403,24 @@ export default function CourseDetails() {
                     >
                       <span>Continue Evolution</span>
                       <ArrowRight size={18} />
+                    </button>
+                  ) : course.isFree || course.price === '0' ? (
+                    <button 
+                      onClick={handleFreeEnroll}
+                      disabled={isProcessing}
+                      className="w-full py-5 bg-accent text-primary rounded-2xl font-black uppercase tracking-[0.3em] text-xs hover:bg-text hover:text-primary transition-all shadow-xl shadow-accent/20 flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {isProcessing ? (
+                        <>
+                          <Loader2 size={18} className="animate-spin" />
+                          <span>Unlocking Track...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Activate Free Access</span>
+                          <ShieldCheck size={18} />
+                        </>
+                      )}
                     </button>
                   ) : (
                     <button 

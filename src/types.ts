@@ -64,6 +64,7 @@ export interface Course {
   instructor: string;
   lessons: Lesson[];
   isVisible: boolean;
+  isFree?: boolean;
   lessonCount?: number;
   updatedDate?: string;
   order?: number;
@@ -109,3 +110,30 @@ export interface LandingPageSection {
   media?: LandingMedia[];
   animationStyle?: AnimationStyle;
 }
+
+export interface SignalData {
+  pair: string;
+  action: 'BUY' | 'SELL';
+  entry: string;
+  sl: string;
+  tp: string;
+  risk: string;
+  note?: string;
+  status?: 'PENDING' | 'WIN' | 'LOSS';
+  confidence?: string;
+  riskReward?: string;
+}
+
+export interface BroadcastMessage {
+  id: string;
+  type: 'signal' | 'alert' | 'image' | 'tip';
+  title: string;
+  message: string;
+  createdAt: any; // Firestore Timestamp
+  createdBy: string;
+  imageUrl?: string;
+  pinned?: boolean;
+  isPremium?: boolean;
+  signalData?: SignalData;
+}
+

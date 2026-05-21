@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Lock, LogOut, Plus, Edit2, Trash2, BookOpen, MessageSquare, Star, Mail, LayoutDashboard, X, Settings as SettingsIcon, Radio, Layout, Eye, EyeOff, ArrowUp, ArrowDown, Layers, MonitorPlay, Image as ImageIcon, Video, Link as LinkIcon, MoveVertical, Upload, Check, Users, Search, Filter, Camera, Clock, Briefcase, Info } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
 import { storage } from '../lib/storage';
 import { STORAGE_KEYS } from '../constants';
 import { Testimonial, Enquiry, LandingPageSection, Advertisement, LandingPageButton, LandingMedia, AnimationStyle, JobOpening, Course, Lesson, CourseLevel } from '../types';
@@ -8,13 +9,14 @@ import { VideoPlayer } from '../components/VideoPlayer';
 import { auth, db } from '../lib/firebase';
 import { useAuth } from '../lib/AuthContext';
 import { doc, getDoc } from 'firebase/firestore';
+import AdminFeedPanel from '../components/AdminFeedPanel';
 
 
-
-type Tab = 'testimonials' | 'enquiries' | 'landing' | 'about' | 'careers' | 'courses' | 'settings';
+type Tab = 'testimonials' | 'enquiries' | 'landing' | 'about' | 'careers' | 'courses' | 'settings' | 'live-feed';
 
 export default function Admin() {
   const { user, isAdmin: isAdminUser, loading: authLoading, login: handleLogin, logout: handleLogout } = useAuth();
+  const location = useLocation();
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<Tab>('testimonials');
   const [showModal, setShowModal] = useState(false);
@@ -29,8 +31,27 @@ export default function Admin() {
   const [jobOpenings, setJobOpenings] = useState<JobOpening[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
   const [ads, setAds] = useState<Advertisement[]>([]);
-  const [liveSession, setLiveSession] = useState({ active: false, link: '', title: '' });
+  const [liveSession, setLiveSession] = useState({ active: false, link: '', title: '', fcsApiKey: '', binanceApiKey: '' });
   const [isSaving, setIsSaving] = useState(false);
+  const [subscriptionRates, setSubscriptionRates] = useState({
+    monthlyPrice: 1999,
+    quarterlyPrice: 4999,
+    yearlyPrice: 14999
+  });
+
+  const [toast, setToast] = useState<{ message: string, type: 'success' | 'error' | 'info' | null }>({ message: '', type: null });
+
+  const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
+    setToast({ message, type });
+    setTimeout(() => {
+      setToast(prev => prev.message === message ? { message: '', type: null } : prev);
+    }, 4500);
+  };
+
+  const alert = (message: string) => {
+    const isError = message.toLowerCase().includes('fail') || message.toLowerCase().includes('error') || message.toLowerCase().includes('check');
+    showToast(message, isError ? 'error' : 'success');
+  };
 
   // Enquiry Filters
   const [enquirySearch, setEnquirySearch] = useState('');
@@ -44,9 +65,15 @@ export default function Admin() {
     }
   }, [user, isAdminUser, authLoading]);
 
+  useEffect(() => {
+    if (location.state?.tab) {
+      setActiveTab(location.state.tab as Tab);
+    }
+  }, [location.state]);
+
   const refreshData = async (force = false) => {
     try {
-      const [t, e, l, ab, a, live, jobs, cvs] = await Promise.all([
+      const [t, e, l, ab, a, live, jobs, cvs, subRates] = await Promise.all([
         storage.get<Testimonial>(STORAGE_KEYS.TESTIMONIALS, force),
         storage.get<Enquiry>(STORAGE_KEYS.ENQUIRIES, force),
         storage.get<LandingPageSection>(STORAGE_KEYS.LANDING_SECTIONS, force),
@@ -54,7 +81,8 @@ export default function Admin() {
         storage.get<Advertisement>(STORAGE_KEYS.ADS, force),
         storage.getSettings(STORAGE_KEYS.LIVE_SESSION),
         storage.get<JobOpening>(STORAGE_KEYS.JOB_OPENINGS, force),
-        storage.get<Course>(STORAGE_KEYS.COURSES, force)
+        storage.get<Course>(STORAGE_KEYS.COURSES, force),
+        storage.getSettings('subscriptions')
       ]);
 
       setTestimonials(t);
@@ -65,7 +93,14 @@ export default function Admin() {
       setJobOpenings(jobs);
       setCourses(cvs);
       
-      if (live) setLiveSession(live as any);
+      if (live) setLiveSession(prev => ({ ...prev, ...live }));
+      if (subRates) {
+        setSubscriptionRates({
+          monthlyPrice: subRates.monthlyPrice ?? 1999,
+          quarterlyPrice: subRates.quarterlyPrice ?? 4999,
+          yearlyPrice: subRates.yearlyPrice ?? 14999
+        });
+      }
     } catch (err) {
       console.error("Failed to refresh data", err);
     }
@@ -275,75 +310,76 @@ export default function Admin() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-107px)] md:h-[calc(100vh-107px)] bg-primary flex flex-col md:flex-row text-text overflow-x-hidden md:overflow-hidden relative">
+    <div className="min-h-[calc(100vh-88px)] md:h-[calc(100vh-88px)] bg-primary flex flex-col md:flex-row text-text overflow-x-hidden md:overflow-hidden relative">
       <div className="absolute inset-0 bg-premium-grid opacity-10 pointer-events-none"></div>
       
       {/* Sidebar - Mobile Horizontal / Desktop Vertical */}
-      <aside className="w-full md:w-80 bg-dark-card/40 backdrop-blur-3xl border-b md:border-b-0 md:border-r border-premium-border/50 flex flex-col relative z-20 shrink-0">
-        <div className="p-4 md:p-6 border-b border-premium-border/50 flex items-center justify-between">
-          <div className="flex items-center space-x-3 md:space-x-4">
-             <div className="w-10 h-10 md:w-12 md:h-12 bg-subtle border border-premium-border/50 rounded-xl md:rounded-2xl flex items-center justify-center text-accent shadow-[0_0_20px_rgba(34,197,94,0.1)]">
-                <LayoutDashboard className="w-5 h-5 md:w-6 md:h-6" />
+      <aside className="w-full md:w-60 bg-dark-card/40 backdrop-blur-3xl border-b md:border-b-0 md:border-r border-premium-border/50 flex flex-col relative z-20 shrink-0">
+        <div className="p-3.5 md:p-4 border-b border-premium-border/50 flex items-center justify-between">
+          <div className="flex items-center space-x-2.5">
+             <div className="w-8 h-8 md:w-9 md:h-9 bg-subtle border border-premium-border/50 rounded-xl flex items-center justify-center text-accent shadow-[0_0_12px_rgba(34,197,94,0.08)]">
+                <LayoutDashboard className="w-4 h-4 md:w-[18px] md:h-[18px]" />
              </div>
              <div className="flex flex-col">
-                <span className="font-display font-black text-text uppercase tracking-tight italic text-lg md:text-xl leading-tight">CONSOLE</span>
-                <span className="text-[7px] md:text-[8px] font-black text-text-muted/60 uppercase tracking-[0.4em] italic leading-tight">Intelligence Hub</span>
+                <span className="font-display font-bold text-text uppercase tracking-tight italic text-base md:text-lg leading-tight">CONSOLE</span>
+                <span className="text-[7px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic leading-tight">Intelligence Hub</span>
              </div>
           </div>
-          <button onClick={handleLogout} className="text-text-muted/60 hover:text-red-600 transition-all duration-500 hover:scale-110">
-            <LogOut className="w-5 h-5" />
+          <button onClick={handleLogout} className="text-text-muted/60 hover:text-red-600 transition-all duration-300 hover:scale-105">
+            <LogOut className="w-4 h-4" />
           </button>
         </div>
         
         {/* Navigation - Horizontal scroll on mobile */}
-        <nav className="flex md:flex-col overflow-x-auto md:overflow-y-auto p-4 md:p-6 gap-3 md:space-y-3 custom-scrollbar no-scrollbar">
-          {(['testimonials', 'enquiries', 'landing', 'about', 'careers', 'courses', 'settings'] as const).map((tab) => (
+        <nav className="flex md:flex-col overflow-x-auto md:overflow-y-auto p-3 md:p-4 gap-1.5 md:space-y-1.5 custom-scrollbar no-scrollbar">
+          {(['testimonials', 'enquiries', 'landing', 'about', 'careers', 'courses', 'settings', 'live-feed'] as const).map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
-              className={`flex-shrink-0 md:w-full flex items-center space-x-3 md:space-x-5 px-4 md:px-6 py-3 md:py-5 rounded-md font-black text-[9px] md:text-[11px] uppercase tracking-[0.2em] md:tracking-[0.3em] transition-all italic whitespace-nowrap ${
+              className={`flex-shrink-0 md:w-full flex items-center space-x-3 px-3.5 py-2 rounded-lg font-bold text-[10px] uppercase tracking-wider transition-all italic whitespace-nowrap ${
                 activeTab === tab 
-                ? 'bg-accent text-primary shadow-[0_0_30px_rgba(34,197,94,0.2)] md:scale-105' 
+                ? 'bg-accent text-primary shadow-[0_0_20px_rgba(34,197,94,0.15)]' 
                 : 'text-text-muted hover:bg-subtle hover:text-text border border-transparent'
               }`}
             >
-              {tab === 'testimonials' && <Star className="w-4 h-4 md:w-5 md:h-5 text-current" />}
-              {tab === 'enquiries' && <Mail className="w-4 h-4 md:w-5 md:h-5 text-current" />}
-              {tab === 'landing' && <Layers className="w-4 h-4 md:w-5 md:h-5 text-current" />}
-              {tab === 'about' && <Users className="w-4 h-4 md:w-5 md:h-5 text-current" />}
-              {tab === 'careers' && <Briefcase className="w-4 h-4 md:w-5 md:h-5 text-current" />}
-              {tab === 'courses' && <BookOpen className="w-4 h-4 md:w-5 md:h-5 text-current" />}
-              {tab === 'settings' && <SettingsIcon className="w-4 h-4 md:w-5 md:h-5 text-current" />}
-              <span className="capitalize">{tab === 'landing' ? 'Landing' : tab === 'about' ? 'About' : tab}</span>
+              {tab === 'testimonials' && <Star className="w-3.5 h-3.5 text-current" />}
+              {tab === 'enquiries' && <Mail className="w-3.5 h-3.5 text-current" />}
+              {tab === 'landing' && <Layers className="w-3.5 h-3.5 text-current" />}
+              {tab === 'about' && <Users className="w-3.5 h-3.5 text-current" />}
+              {tab === 'careers' && <Briefcase className="w-3.5 h-3.5 text-current" />}
+              {tab === 'courses' && <BookOpen className="w-3.5 h-3.5 text-current" />}
+              {tab === 'settings' && <SettingsIcon className="w-3.5 h-3.5 text-current" />}
+              {tab === 'live-feed' && <Radio className="w-3.5 h-3.5 text-current animate-pulse text-pool-green" />}
+              <span className="capitalize">{tab === 'landing' ? 'Landing' : tab === 'about' ? 'About' : tab === 'live-feed' ? 'Levels and Signals' : tab}</span>
             </button>
           ))}
         </nav>
-
-        <div className="hidden md:block p-6 border-t border-premium-border/50">
-          <div className="flex items-center space-x-3 mb-4">
-             <div className="w-2 h-2 bg-accent rounded-full animate-pulse shadow-[0_0_10px_rgba(34,197,94,0.5)]"></div>
-             <span className="text-[10px] font-black text-text-muted/80 uppercase tracking-widest italic">Node Stable</span>
+ 
+        <div className="hidden md:block p-4 border-t border-premium-border/50">
+          <div className="flex items-center space-x-2.5 mb-2">
+             <div className="w-1.5 h-1.5 bg-accent rounded-full animate-pulse shadow-[0_0_8px_rgba(34,197,94,0.4)]"></div>
+             <span className="text-[9px] font-bold text-text-muted/80 uppercase tracking-widest italic">Node Stable</span>
           </div>
-          <div className="text-[9px] text-text-muted/50 font-black uppercase tracking-[0.2em] italic">
+          <div className="text-[8px] text-text-muted/50 font-semibold uppercase tracking-wider italic">
             Tradepool Console v2.0 <br /> Last Sync: {new Date().toLocaleTimeString()}
           </div>
         </div>
       </aside>
-
+ 
       {/* Main Content */}
-      <main className="flex-grow p-6 md:p-10 overflow-y-auto custom-scrollbar relative z-10">
-        <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 mb-12 pb-6 border-b border-premium-border/20">
+      <main className="flex-grow p-4 md:p-6 overflow-y-auto custom-scrollbar relative z-10">
+        <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 pb-4 border-b border-premium-border/20">
            <div>
-              <div className="text-accent text-[9px] font-black uppercase tracking-[0.5em] mb-4 italic flex items-center">
-                 <div className="w-8 h-[1px] bg-accent mr-3"></div>
+              <div className="text-accent text-[8px] font-bold uppercase tracking-[0.4em] mb-2 italic flex items-center">
+                 <div className="w-6 h-[1px] bg-accent mr-2"></div>
                  Operational Sector
               </div>
-              <h2 className="text-4xl md:text-6xl font-display font-black text-text uppercase italic tracking-tighter leading-none">
-                {activeTab === 'landing' ? 'Landing Page' : activeTab === 'about' ? 'About Page' : activeTab}
+              <h2 className="text-2xl md:text-3xl font-display font-bold text-text uppercase italic tracking-tight leading-none">
+                {activeTab === 'landing' ? 'Landing Page' : activeTab === 'about' ? 'About Page' : activeTab === 'live-feed' ? 'Levels and Signals' : activeTab}
               </h2>
            </div>
            
-           {activeTab !== 'enquiries' && activeTab !== 'settings' && (
+           {activeTab !== 'enquiries' && activeTab !== 'settings' && activeTab !== 'live-feed' && (
              <button
                onClick={() => {
                  if (activeTab === 'landing' || activeTab === 'about') {
@@ -361,25 +397,25 @@ export default function Admin() {
                    setShowModal(true);
                  }
                }}
-               className="w-full md:w-auto px-12 py-5 bg-accent text-primary rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:bg-text hover:text-primary hover:scale-105 transition-all shadow-[0_0_30px_rgba(34,197,94,0.2)] flex items-center justify-center space-x-3 italic"
+               className="w-full md:w-auto px-6 py-2.5 bg-accent text-primary rounded-lg text-[10px] font-bold uppercase tracking-[0.25em] hover:bg-text hover:text-primary transition-all shadow-[0_0_20px_rgba(34,197,94,0.15)] flex items-center justify-center space-x-2 italic"
              >
-               <Plus className="w-5 h-5" />
+               <Plus className="w-4 h-4" />
                <span>Initialize New Node</span>
              </button>
            )}
         </header>
 
         { (
-          <div className="premium-card bg-dark-card/40 backdrop-blur-3xl border-premium-border/50 rounded-[2rem] shadow-2xl overflow-hidden relative">
+          <div className="premium-card bg-dark-card/40 backdrop-blur-3xl border-premium-border/50 rounded-xl shadow-2xl overflow-hidden relative">
             <div className="absolute inset-0 bg-premium-grid opacity-10 pointer-events-none"></div>
             
             <div className="relative z-10">
           {activeTab === 'landing' && (
-             <div className="p-10 space-y-12">
+             <div className="p-6 md:p-8 space-y-8">
                 <div className="flex items-center justify-between">
-                   <h3 className="text-2xl font-display font-black text-text uppercase italic tracking-tighter">Operational <span className="text-accent underline underline-offset-8 decoration-accent/20">Sections</span></h3>
-                   <div className="text-[10px] font-black text-text-muted/60 uppercase tracking-[0.4em] italic flex items-center">
-                      <MoveVertical className="w-4 h-4 mr-3 text-accent" />
+                   <h3 className="text-xl font-display font-black text-text uppercase italic tracking-tight">Operational <span className="text-accent underline underline-offset-4 decoration-accent/20">Sections</span></h3>
+                   <div className="text-[9px] font-black text-text-muted/60 uppercase tracking-[0.2em] italic flex items-center">
+                      <MoveVertical className="w-3.5 h-3.5 mr-2 text-accent" />
                       Sequence Optimization Active
                    </div>
                 </div>
@@ -553,6 +589,8 @@ export default function Admin() {
                    />
                 </div>
               </div>
+
+
 
               <div className="bg-accent/5 border border-accent/20 p-10 rounded-xl flex items-start space-x-6 relative group overflow-hidden">
                  <div className="absolute inset-0 bg-premium-grid opacity-5"></div>
@@ -943,7 +981,11 @@ export default function Admin() {
                             </span>
                           </td>
                           <td className="px-10 py-8 text-center font-display font-black text-text">
-                            ₹{course.price}
+                            {course.isFree || course.price === '0' ? (
+                              <span className="text-accent font-bold">FREE</span>
+                            ) : (
+                              `₹${course.price}`
+                            )}
                           </td>
                           <td className="px-10 py-8 text-center">
                             <button 
@@ -1003,7 +1045,7 @@ export default function Admin() {
                         <img src={course.thumbnail} alt="" className="w-20 h-14 object-cover rounded-lg border border-premium-border/50 shrink-0" />
                         <div className="flex-grow min-w-0">
                           <div className="font-display font-black text-text uppercase italic text-lg tracking-tight truncate">{course.title}</div>
-                          <div className="text-[10px] text-text-muted/60 font-bold uppercase tracking-widest italic">{course.duration} • ₹{course.price}</div>
+                          <div className="text-[10px] text-text-muted/60 font-bold uppercase tracking-widest italic">{course.duration} • {course.isFree || course.price === '0' ? <span className="text-accent font-black">FREE</span> : `₹${course.price}`}</div>
                         </div>
                       </div>
                       
@@ -1067,6 +1109,9 @@ export default function Admin() {
           </div>
           </div>
         )}
+          {activeTab === 'live-feed' && (
+            <AdminFeedPanel />
+          )}
       </main>
 
       {/* Course/Testimonial Modal */}
@@ -1354,6 +1399,43 @@ export default function Admin() {
               </div>
             </motion.div>
           </div>
+        )}
+      </AnimatePresence>
+
+      {/* Beautiful institutional notification / toast system */}
+      <AnimatePresence>
+        {toast.type && (
+          <motion.div
+            initial={{ opacity: 0, y: 50, scale: 0.9 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.95 }}
+            transition={{ type: 'spring', damping: 25, stiffness: 350 }}
+            className="fixed bottom-6 right-6 z-50 max-w-md w-full p-4 rounded-2xl border backdrop-blur-xl shadow-2xl flex items-center space-x-3 bg-dark-card/90 border-premium-border/80"
+          >
+            <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+              toast.type === 'success' 
+                ? 'bg-pool-green/10 text-pool-green border-pool-green/25' 
+                : toast.type === 'error'
+                ? 'bg-red-500/10 text-red-500 border-red-500/25'
+                : 'bg-blue-500/10 text-blue-400 border-blue-500/25'
+            }`}>
+              {toast.type === 'success' && <Check className="w-5 h-5" />}
+              {toast.type === 'error' && <Info className="w-5 h-5 animate-pulse" />}
+              {toast.type === 'info' && <Clock className="w-5 h-5" />}
+            </div>
+            <div className="flex-1 min-w-0">
+              <h5 className="text-[8px] font-black uppercase tracking-wider font-mono text-text-muted/65 mb-0.5">
+                {toast.type === 'success' ? 'SYSTEM SYNC SUCCESS' : toast.type === 'error' ? 'SYSTEM SYNC ERROR' : 'INTELLIGENCE UPDATE'}
+              </h5>
+              <p className="text-xs text-text font-bold italic leading-relaxed">{toast.message}</p>
+            </div>
+            <button 
+              onClick={() => setToast({ message: '', type: null })}
+              className="text-text-muted/40 hover:text-text transition-colors p-1"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </motion.div>
         )}
       </AnimatePresence>
     </div>
@@ -2127,20 +2209,34 @@ function AdvertisementForm({ initialData, onSave, isSaving: isParentSaving }: { 
 function CourseForm({ initialData, onSave, isSaving: isParentSaving }: { initialData: any, onSave: (data: any, shouldClose?: boolean) => void, isSaving: boolean }) {
   const [isUploading, setIsUploading] = useState(false);
   const isSaving = isParentSaving || isUploading;
-  const [formData, setFormData] = useState<Partial<Course>>(initialData || {
-    title: '',
-    shortDescription: '',
-    fullDescription: '',
-    thumbnail: '',
-    price: '',
-    level: 'BEGINNER',
-    totalLessons: 0,
-    duration: '',
-    instructor: 'TradePool HQ',
-    lessons: [],
-    isVisible: true,
-    order: 0
-  });
+
+  const getInitialFormData = (data: any) => {
+    if (!data) {
+      return {
+        title: '',
+        shortDescription: '',
+        fullDescription: '',
+        thumbnail: '',
+        price: '',
+        level: 'BEGINNER',
+        totalLessons: 0,
+        duration: '',
+        instructor: 'TradePool HQ',
+        lessons: [],
+        isVisible: true,
+        isFree: false,
+        order: 0
+      };
+    }
+    const isFree = data.isFree || data.price === '0' || data.price === 0;
+    return {
+      isFree,
+      ...data,
+      price: isFree ? '0' : data.price
+    };
+  };
+
+  const [formData, setFormData] = useState<Partial<Course>>(() => getInitialFormData(initialData));
 
   const [editingLessonIndex, setEditingLessonIndex] = useState<number | null>(null);
   const [showLessonModal, setShowLessonModal] = useState(false);
@@ -2167,7 +2263,7 @@ function CourseForm({ initialData, onSave, isSaving: isParentSaving }: { initial
                             
       if (isNewCourse || justGotLessons) {
         lastInitialDataId.current = initialData.id;
-        setFormData({ ...initialData });
+        setFormData(getInitialFormData(initialData));
       }
     }
   }, [initialData]);
@@ -2303,6 +2399,26 @@ function CourseForm({ initialData, onSave, isSaving: isParentSaving }: { initial
                   </div>
                 </div>
                 
+                <div className="space-y-3">
+                  <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2">Access Protocol (Pricing Status)</label>
+                  <div className="flex bg-secondary border border-premium-border/50 rounded-2xl p-1.5 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFormData(prev => ({ ...prev, isFree: true, price: '0' }))}
+                      className={`flex-1 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${formData.isFree ? 'bg-accent text-primary shadow-lg' : 'text-text-muted hover:text-text bg-transparent'}`}
+                    >
+                      FREE_ACCESS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormData(prev => ({ ...prev, isFree: false, price: prev.price === '0' ? '' : prev.price }))}
+                      className={`flex-1 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${!formData.isFree ? 'bg-accent text-primary shadow-lg' : 'text-text-muted hover:text-text bg-transparent'}`}
+                    >
+                      PAID_LICENSING
+                    </button>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-2 gap-6">
                   <div className="space-y-3">
                     <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2">Operation Level</label>
@@ -2320,14 +2436,19 @@ function CourseForm({ initialData, onSave, isSaving: isParentSaving }: { initial
                   <div className="space-y-3">
                     <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2">Value Exchange (Price INR)</label>
                     <div className="relative">
-                      <span className="absolute left-6 top-1/2 -translate-y-1/2 font-black text-accent">₹</span>
+                      <span className={`absolute left-6 top-1/2 -translate-y-1/2 font-black ${formData.isFree ? 'text-accent/30' : 'text-accent'}`}>₹</span>
                       <input 
                         required 
+                        disabled={formData.isFree}
                         type="number"
-                        value={formData.price} 
+                        value={formData.isFree ? '0' : formData.price} 
                         onChange={e => setFormData({ ...formData, price: e.target.value })} 
-                        className="w-full bg-subtle border border-premium-border/50 rounded-2xl pl-12 pr-6 py-4 text-sm font-black text-text focus:border-accent outline-none" 
-                        placeholder="Price" 
+                        className={`w-full border rounded-2xl pl-12 pr-6 py-4 text-sm font-black outline-none transition-all ${
+                          formData.isFree 
+                          ? 'bg-subtle/30 border-premium-border/30 text-text-muted/40 cursor-not-allowed select-none' 
+                          : 'bg-subtle border-premium-border/50 text-text focus:border-accent'
+                        }`}
+                        placeholder={formData.isFree ? '0' : 'Price'} 
                       />
                     </div>
                   </div>

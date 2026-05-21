@@ -65,9 +65,11 @@ export default function CourseCard({ course, index, isEnrolled }: CourseCardProp
         <div className="flex items-center justify-between pt-6 border-t border-premium-border">
           <div className="flex flex-col">
             <span className="text-xs text-text-muted uppercase tracking-widest font-mono">
-              {isEnrolled ? 'Enrolled' : 'Premium Access'}
+              {isEnrolled ? 'Enrolled' : (course.isFree || course.price === '0' ? 'Free Access' : 'Premium Access')}
             </span>
-            <span className="text-xl font-display font-black text-text">₹{course.price}</span>
+            <span className="text-xl font-display font-black text-text">
+              {course.isFree || course.price === '0' ? 'FREE' : `₹${course.price}`}
+            </span>
           </div>
           <div className="flex gap-2">
             <Link 

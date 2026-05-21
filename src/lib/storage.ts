@@ -305,9 +305,9 @@ export const storage = {
                 for (const c of SEED_COURSES) await storage.saveItem(STORAGE_KEYS.COURSES, c.id, c);
               }
 
-              // Reload page to reflect changes if we are on home
-              if (window.location.pathname === '/') {
-                window.location.reload();
+              // For initial seed, dispatch a custom event or let components query naturally
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('db-seeded'));
               }
             }
           } catch (error) {
