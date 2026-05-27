@@ -134,6 +134,22 @@ export interface BroadcastMessage {
   imageUrl?: string;
   pinned?: boolean;
   isPremium?: boolean;
+  hashtags?: string;
   signalData?: SignalData;
+  timeframe?: 'daily' | 'weekly' | 'monthly';
 }
+
+export interface BrokerReferral {
+  id: string;
+  brokerName: string;
+  logoUrl?: string; // Optional custom logo or preset
+  referralLink: string;
+  description: string;
+  rating?: number; // 1 to 5 star rating
+  badge?: string; // e.g. "Low Spread", "Ecn Account", "Best Partner"
+  order: number;
+  isVisible: boolean;
+  createdAt?: any;
+}
+
 

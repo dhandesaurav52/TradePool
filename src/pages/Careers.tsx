@@ -118,9 +118,9 @@ export default function Careers() {
                     </div>
                     <button 
                       onClick={() => {
-                        window.location.href = `mailto:careers@tradepoolacademy.com?subject=Job Application: ${role.title}`;
+                        window.location.href = `mailto:infotradepool@gmail.com?subject=Job Application: ${role.title}`;
                       }}
-                      className="px-12 py-5 bg-accent text-primary rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:bg-text hover:text-primary transition-all shadow-[0_0_30px_rgba(34,197,94,0.2)]"
+                      className="px-12 py-5 bg-accent text-primary rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:brightness-110 hover:scale-[1.02] transition-all shadow-[0_0_30px_rgba(34,197,94,0.2)]"
                     >
                         Apply Now
                     </button>
@@ -139,7 +139,7 @@ export default function Careers() {
         <section className="mt-48 text-center pt-32 border-t border-premium-border/10">
            <h3 className="text-3xl font-display font-black text-text uppercase italic mb-6 tracking-tighter">Don't see a fit?</h3>
            <p className="text-text-muted/60 text-lg mb-12 font-body">If you possess elite skills not listed in the protocols, reach out manually.</p>
-           <a href="mailto:careers@tradepoolacademy.com" className="inline-flex items-center space-x-4 text-accent font-black uppercase tracking-[0.3em] text-[10px] group italic">
+           <a href="mailto:infotradepool@gmail.com" className="inline-flex items-center space-x-4 text-accent font-black uppercase tracking-[0.3em] text-[10px] group italic">
               <span className="group-hover:mr-4 transition-all">Submit Open Application</span>
               <ArrowRight className="w-5 h-5 transform group-hover:scale-125 transition-transform" />
            </a>

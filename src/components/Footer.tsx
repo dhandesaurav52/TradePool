@@ -64,7 +64,7 @@ export default function Footer() {
             <ul className="space-y-4 text-sm font-sans">
               <li className="flex items-center space-x-3">
                 <Mail className="w-4 h-4 text-accent" />
-                <span className="truncate text-text-muted">info@tradepoolacademy.com</span>
+                <a href="mailto:infotradepool@gmail.com" className="truncate text-text-muted hover:text-accent transition-colors">infotradepool@gmail.com</a>
               </li>
             </ul>
           </div>

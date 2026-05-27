@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Lock, LogOut, Plus, Edit2, Trash2, BookOpen, MessageSquare, Star, Mail, LayoutDashboard, X, Settings as SettingsIcon, Radio, Layout, Eye, EyeOff, ArrowUp, ArrowDown, Layers, MonitorPlay, Image as ImageIcon, Video, Link as LinkIcon, MoveVertical, Upload, Check, Users, Search, Filter, Camera, Clock, Briefcase, Info } from 'lucide-react';
+import { Lock, LogOut, Plus, Edit2, Trash2, BookOpen, MessageSquare, Star, Mail, LayoutDashboard, X, Settings as SettingsIcon, Radio, Layout, Eye, EyeOff, ArrowUp, ArrowDown, Layers, MonitorPlay, Image as ImageIcon, Video, Link as LinkIcon, MoveVertical, Upload, Check, Users, Search, Filter, Camera, Clock, Briefcase, Info, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { storage } from '../lib/storage';
 import { STORAGE_KEYS } from '../constants';
-import { Testimonial, Enquiry, LandingPageSection, Advertisement, LandingPageButton, LandingMedia, AnimationStyle, JobOpening, Course, Lesson, CourseLevel } from '../types';
+import { Testimonial, Enquiry, LandingPageSection, Advertisement, LandingPageButton, LandingMedia, AnimationStyle, JobOpening, Course, Lesson, CourseLevel, BrokerReferral } from '../types';
 import { VideoPlayer } from '../components/VideoPlayer';
 import { auth, db } from '../lib/firebase';
 import { useAuth } from '../lib/AuthContext';
@@ -12,13 +12,14 @@ import { doc, getDoc } from 'firebase/firestore';
 import AdminFeedPanel from '../components/AdminFeedPanel';
 
 
-type Tab = 'testimonials' | 'enquiries' | 'landing' | 'about' | 'careers' | 'courses' | 'settings' | 'live-feed';
+type Tab = 'testimonials' | 'enquiries' | 'landing' | 'about' | 'careers' | 'courses' | 'settings' | 'live-feed' | 'brokers';
 
 export default function Admin() {
   const { user, isAdmin: isAdminUser, loading: authLoading, login: handleLogin, logout: handleLogout } = useAuth();
   const location = useLocation();
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<Tab>('testimonials');
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<{ id: string, type: string } | null>(null);
   const [editingItem, setEditingItem] = useState<any>(null);
@@ -26,6 +27,7 @@ export default function Admin() {
   // Data states
   const [testimonials, setTestimonials] = useState<Testimonial[]>([]);
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
+  const [brokerReferrals, setBrokerReferrals] = useState<BrokerReferral[]>([]);
   const [landingSections, setLandingSections] = useState<LandingPageSection[]>([]);
   const [aboutSections, setAboutSections] = useState<LandingPageSection[]>([]);
   const [jobOpenings, setJobOpenings] = useState<JobOpening[]>([]);
@@ -34,10 +36,19 @@ export default function Admin() {
   const [liveSession, setLiveSession] = useState({ active: false, link: '', title: '', fcsApiKey: '', binanceApiKey: '' });
   const [isSaving, setIsSaving] = useState(false);
   const [subscriptionRates, setSubscriptionRates] = useState({
-    monthlyPrice: 1999,
-    quarterlyPrice: 4999,
-    yearlyPrice: 14999
+    monthlyPrice: 49,
+    quarterlyPrice: 149,
+    yearlyPrice: 399
   });
+  const [telegramSettings, setTelegramSettings] = useState({
+    enabled: false,
+    botToken: '',
+    chatId: '',
+  });
+  const [showBotToken, setShowBotToken] = useState(false);
+  const [telegramErrors, setTelegramErrors] = useState<{ botToken?: string; chatId?: string }>({});
+
+
 
   const [toast, setToast] = useState<{ message: string, type: 'success' | 'error' | 'info' | null }>({ message: '', type: null });
 
@@ -73,7 +84,7 @@ export default function Admin() {
 
   const refreshData = async (force = false) => {
     try {
-      const [t, e, l, ab, a, live, jobs, cvs, subRates] = await Promise.all([
+      const [t, e, l, ab, a, live, jobs, cvs, subRates, tgSettings, br] = await Promise.all([
         storage.get<Testimonial>(STORAGE_KEYS.TESTIMONIALS, force),
         storage.get<Enquiry>(STORAGE_KEYS.ENQUIRIES, force),
         storage.get<LandingPageSection>(STORAGE_KEYS.LANDING_SECTIONS, force),
@@ -82,7 +93,9 @@ export default function Admin() {
         storage.getSettings(STORAGE_KEYS.LIVE_SESSION),
         storage.get<JobOpening>(STORAGE_KEYS.JOB_OPENINGS, force),
         storage.get<Course>(STORAGE_KEYS.COURSES, force),
-        storage.getSettings('subscriptions')
+        storage.getSettings('subscriptions'),
+        storage.getSettings('telegram'),
+        storage.get<BrokerReferral>(STORAGE_KEYS.BROKER_REFERRALS, force)
       ]);
 
       setTestimonials(t);
@@ -92,19 +105,124 @@ export default function Admin() {
       setAds(a.sort((a, b) => a.order - b.order));
       setJobOpenings(jobs);
       setCourses(cvs);
+      setBrokerReferrals(br.sort((a, b) => a.order - b.order));
       
       if (live) setLiveSession(prev => ({ ...prev, ...live }));
       if (subRates) {
-        setSubscriptionRates({
-          monthlyPrice: subRates.monthlyPrice ?? 1999,
-          quarterlyPrice: subRates.quarterlyPrice ?? 4999,
-          yearlyPrice: subRates.yearlyPrice ?? 14999
+        if (subRates.monthlyPrice === 1999 || subRates.quarterlyPrice === 4999 || subRates.yearlyPrice === 14999) {
+          const healed = { monthlyPrice: 49, quarterlyPrice: 149, yearlyPrice: 399 };
+          await storage.saveSettings('subscriptions', healed);
+          setSubscriptionRates(healed);
+        } else {
+          setSubscriptionRates({
+            monthlyPrice: subRates.monthlyPrice ?? 49,
+            quarterlyPrice: subRates.quarterlyPrice ?? 149,
+            yearlyPrice: subRates.yearlyPrice ?? 399
+          });
+        }
+      } else {
+        const correctRates = { monthlyPrice: 49, quarterlyPrice: 149, yearlyPrice: 399 };
+        await storage.saveSettings('subscriptions', correctRates);
+        setSubscriptionRates(correctRates);
+      }
+
+      if (tgSettings) {
+        setTelegramSettings({
+          enabled: tgSettings.enabled ?? false,
+          botToken: tgSettings.botToken ?? '',
+          chatId: tgSettings.chatId ?? '',
         });
       }
     } catch (err) {
       console.error("Failed to refresh data", err);
     }
   };
+
+  const validateTelegram = () => {
+    const errs: { botToken?: string; chatId?: string } = {};
+    const token = telegramSettings.botToken.trim();
+    const chat = telegramSettings.chatId.trim();
+
+    if (!token) {
+      errs.botToken = "Bot Token is required.";
+    } else {
+      const parts = token.split(':');
+      if (parts.length < 2 || !/^\d+$/.test(parts[0]) || parts[1].length < 15) {
+        errs.botToken = "Invalid Bot Token format. It must follow '123456789:ABCdef...' (numbers, colon, then code).";
+      }
+    }
+
+    if (!chat) {
+      errs.chatId = "Chat ID or public channel username is required.";
+    } else {
+      const isUsername = chat.startsWith('@') && chat.length > 2 && !chat.includes(' ');
+      const isNumericId = chat.startsWith('-') && chat.length > 2 && /^-?\d+$/.test(chat);
+      if (!isUsername && !isNumericId) {
+        errs.chatId = "Invalid Chat ID. Must start with '-' (e.g. -100188273645) or '@' (e.g. @yourchannelname).";
+      }
+    }
+
+    setTelegramErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+
+  const handleTestTelegram = async () => {
+    if (!validateTelegram()) {
+      alert("Validation failed! Please review current Telegram settings shown in the input highlights.");
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const res = await fetch('/api/telegram/send', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          botToken: telegramSettings.botToken.trim(),
+          chatId: telegramSettings.chatId.trim(),
+          message: "🔔 *TradePool Intelligence System Test* 🔔\n\nYour Telegram Bot Integration is online and fully synchronized! 🚀\n\n_System timestamp: " + new Date().toISOString() + "_"
+        })
+      });
+      const contentType = res.headers.get('content-type');
+      if (contentType && contentType.includes('application/json')) {
+        const data = await res.json();
+        if (res.ok && data.status === 'ok') {
+          alert("Telegram message dispatched successfully! Check your group or channel.");
+        } else {
+          console.error(data);
+          alert(`Integration failed: ${data.details || data.error || 'Connection error'}`);
+        }
+      } else {
+        const textFallback = await res.text();
+        console.warn('Telegram send endpoint returned invalid response:', textFallback);
+        alert(`Failed: Server returned non-JSON response (Status: ${res.status}).`);
+      }
+    } catch (err: any) {
+      console.error(err);
+      alert(`Failed: ${err.message || 'Network error'}`);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSaveTelegram = async () => {
+    if (!validateTelegram()) {
+      alert("Validation failed! Cannot synchronize invalid parameters.");
+      return;
+    }
+    setIsSaving(true);
+    try {
+      await storage.saveSettings('telegram', telegramSettings);
+      alert("Telegram configurations synchronized successfully.");
+    } catch (err) {
+      alert("Failed to synchronize Telegram configurations.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+
 
   const handleDelete = async (id: string, type: string) => {
     let storageKey = '';
@@ -116,6 +234,8 @@ export default function Admin() {
       storageKey = STORAGE_KEYS.ADS;
     } else if (type === 'courses') {
       storageKey = STORAGE_KEYS.COURSES;
+    } else if (type === 'brokers') {
+      storageKey = STORAGE_KEYS.BROKER_REFERRALS;
     } else {
       storageKey = STORAGE_KEYS[type.toUpperCase() as keyof typeof STORAGE_KEYS];
     }
@@ -132,6 +252,7 @@ export default function Admin() {
         else if (type === 'ads') setAds(prev => prev.filter(i => i.id !== id));
         else if (type === 'careers') setJobOpenings(prev => prev.filter(i => i.id !== id));
         else if (type === 'courses') setCourses(prev => prev.filter(i => i.id !== id));
+        else if (type === 'brokers') setBrokerReferrals(prev => prev.filter(i => i.id !== id));
 
         setShowDeleteConfirm(null);
       } catch (e: any) {
@@ -204,6 +325,29 @@ export default function Admin() {
     setJobOpenings(prev => prev.map(j => j.id === id ? updated : j));
   };
 
+  const toggleBrokerVisibility = async (id: string) => {
+    const broker = brokerReferrals.find(b => b.id === id);
+    if (!broker) return;
+    const updated = { ...broker, isVisible: !broker.isVisible };
+    await storage.saveItem(STORAGE_KEYS.BROKER_REFERRALS, id, updated);
+    setBrokerReferrals(prev => prev.map(b => b.id === id ? updated : b));
+  };
+
+  const reorderBroker = async (id: string, direction: 'up' | 'down') => {
+    const list = [...brokerReferrals];
+    const index = list.findIndex(b => b.id === id);
+    if (index === -1) return;
+    
+    const newIndex = direction === 'up' ? index - 1 : index + 1;
+    if (newIndex < 0 || newIndex >= list.length) return;
+    
+    [list[index], list[newIndex]] = [list[newIndex], list[index]];
+    
+    const updated = list.map((b, i) => ({ ...b, order: i }));
+    await storage.set(STORAGE_KEYS.BROKER_REFERRALS, updated);
+    setBrokerReferrals(updated);
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen bg-primary flex items-center justify-center">
@@ -266,7 +410,7 @@ export default function Admin() {
             
             <button
               onClick={user ? handleLogout : handleLogin}
-              className="w-full bg-accent text-primary py-6 rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:bg-text hover:text-primary hover:scale-[1.02] active:scale-95 transition-all shadow-[0_0_40px_rgba(34,197,94,0.15)] flex items-center justify-center space-x-4 group"
+              className="w-full bg-accent text-primary py-6 rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:brightness-110 hover:scale-[1.02] active:scale-95 transition-all shadow-[0_0_40px_rgba(34,197,94,0.15)] flex items-center justify-center space-x-4 group"
             >
               {user ? (
                 <>
@@ -314,9 +458,9 @@ export default function Admin() {
       <div className="absolute inset-0 bg-premium-grid opacity-10 pointer-events-none"></div>
       
       {/* Sidebar - Mobile Horizontal / Desktop Vertical */}
-      <aside className="w-full md:w-60 bg-dark-card/40 backdrop-blur-3xl border-b md:border-b-0 md:border-r border-premium-border/50 flex flex-col relative z-20 shrink-0">
+      <aside className={`w-full ${isSidebarCollapsed ? 'md:w-20' : 'md:w-60'} bg-dark-card/40 backdrop-blur-3xl border-b md:border-b-0 md:border-r border-premium-border/50 flex flex-col relative z-20 shrink-0 transition-all duration-300`}>
         <div className="p-3.5 md:p-4 border-b border-premium-border/50 flex items-center justify-between">
-          <div className="flex items-center space-x-2.5">
+          <div className={`flex items-center space-x-2.5 ${isSidebarCollapsed ? 'md:hidden' : ''}`}>
              <div className="w-8 h-8 md:w-9 md:h-9 bg-subtle border border-premium-border/50 rounded-xl flex items-center justify-center text-accent shadow-[0_0_12px_rgba(34,197,94,0.08)]">
                 <LayoutDashboard className="w-4 h-4 md:w-[18px] md:h-[18px]" />
              </div>
@@ -325,37 +469,65 @@ export default function Admin() {
                 <span className="text-[7px] font-black text-text-muted/60 uppercase tracking-[0.3em] italic leading-tight">Intelligence Hub</span>
              </div>
           </div>
-          <button onClick={handleLogout} className="text-text-muted/60 hover:text-red-600 transition-all duration-300 hover:scale-105">
-            <LogOut className="w-4 h-4" />
-          </button>
+
+          {/* Collapsed Sidebar Handle */}
+          {isSidebarCollapsed && (
+            <div className="hidden md:flex flex-col items-center justify-center w-full">
+              <button 
+                onClick={() => setIsSidebarCollapsed(false)}
+                className="w-8 h-8 bg-subtle hover:bg-zinc-800 border border-premium-border/30 rounded-lg flex items-center justify-center text-accent hover:text-white transition shadow-[0_0_8px_rgba(34,197,94,0.1)] cursor-pointer"
+                title="Expand Workspace Interface"
+              >
+                <ChevronRight className="w-4 h-4 animate-pulse text-accent" />
+              </button>
+            </div>
+          )}
+
+          <div className="flex items-center space-x-1.5">
+            {!isSidebarCollapsed && (
+              <button 
+                onClick={() => setIsSidebarCollapsed(true)}
+                className="hidden md:flex w-7 h-7 bg-subtle hover:bg-zinc-800 border border-premium-border/30 rounded-lg items-center justify-center text-text-muted hover:text-white transition cursor-pointer"
+                title="Collapse Workspace Interface"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+            )}
+            
+            <button onClick={handleLogout} className="text-text-muted/60 hover:text-red-600 transition-all duration-300 hover:scale-105 cursor-pointer">
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
         </div>
         
         {/* Navigation - Horizontal scroll on mobile */}
         <nav className="flex md:flex-col overflow-x-auto md:overflow-y-auto p-3 md:p-4 gap-1.5 md:space-y-1.5 custom-scrollbar no-scrollbar">
-          {(['testimonials', 'enquiries', 'landing', 'about', 'careers', 'courses', 'settings', 'live-feed'] as const).map((tab) => (
+          {(['testimonials', 'enquiries', 'landing', 'about', 'careers', 'courses', 'settings', 'live-feed', 'brokers'] as const).map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
-              className={`flex-shrink-0 md:w-full flex items-center space-x-3 px-3.5 py-2 rounded-lg font-bold text-[10px] uppercase tracking-wider transition-all italic whitespace-nowrap ${
+              className={`flex-shrink-0 ${isSidebarCollapsed ? 'md:w-12 md:px-0 md:justify-center' : 'md:w-full'} flex items-center space-x-3 px-3.5 py-2 rounded-lg font-bold text-[10px] uppercase tracking-wider transition-all italic whitespace-nowrap cursor-pointer ${
                 activeTab === tab 
                 ? 'bg-accent text-primary shadow-[0_0_20px_rgba(34,197,94,0.15)]' 
                 : 'text-text-muted hover:bg-subtle hover:text-text border border-transparent'
               }`}
+              title={isSidebarCollapsed ? tab.toUpperCase() : ''}
             >
-              {tab === 'testimonials' && <Star className="w-3.5 h-3.5 text-current" />}
-              {tab === 'enquiries' && <Mail className="w-3.5 h-3.5 text-current" />}
-              {tab === 'landing' && <Layers className="w-3.5 h-3.5 text-current" />}
-              {tab === 'about' && <Users className="w-3.5 h-3.5 text-current" />}
-              {tab === 'careers' && <Briefcase className="w-3.5 h-3.5 text-current" />}
-              {tab === 'courses' && <BookOpen className="w-3.5 h-3.5 text-current" />}
-              {tab === 'settings' && <SettingsIcon className="w-3.5 h-3.5 text-current" />}
-              {tab === 'live-feed' && <Radio className="w-3.5 h-3.5 text-current animate-pulse text-pool-green" />}
-              <span className="capitalize">{tab === 'landing' ? 'Landing' : tab === 'about' ? 'About' : tab === 'live-feed' ? 'Levels and Signals' : tab}</span>
+              {tab === 'testimonials' && <Star className="w-3.5 h-3.5 text-current shrink-0" />}
+              {tab === 'enquiries' && <Mail className="w-3.5 h-3.5 text-current shrink-0" />}
+              {tab === 'landing' && <Layers className="w-3.5 h-3.5 text-current shrink-0" />}
+              {tab === 'about' && <Users className="w-3.5 h-3.5 text-current shrink-0" />}
+              {tab === 'careers' && <Briefcase className="w-3.5 h-3.5 text-current shrink-0" />}
+              {tab === 'courses' && <BookOpen className="w-3.5 h-3.5 text-current shrink-0" />}
+              {tab === 'settings' && <SettingsIcon className="w-3.5 h-3.5 text-current shrink-0" />}
+              {tab === 'live-feed' && <Radio className="w-3.5 h-3.5 text-current animate-pulse text-pool-green shrink-0" />}
+              {tab === 'brokers' && <LinkIcon className="w-3.5 h-3.5 text-current shrink-0" />}
+              <span className={`capitalize ${isSidebarCollapsed ? 'md:hidden' : ''}`}>{tab === 'landing' ? 'Landing' : tab === 'about' ? 'About' : tab === 'live-feed' ? 'Levels and Signals' : tab === 'brokers' ? 'Brokers Referrals' : tab}</span>
             </button>
           ))}
         </nav>
  
-        <div className="hidden md:block p-4 border-t border-premium-border/50">
+        <div className={`hidden md:block p-4 border-t border-premium-border/50 ${isSidebarCollapsed ? 'md:hidden' : ''}`}>
           <div className="flex items-center space-x-2.5 mb-2">
              <div className="w-1.5 h-1.5 bg-accent rounded-full animate-pulse shadow-[0_0_8px_rgba(34,197,94,0.4)]"></div>
              <span className="text-[9px] font-bold text-text-muted/80 uppercase tracking-widest italic">Node Stable</span>
@@ -375,7 +547,7 @@ export default function Admin() {
                  Operational Sector
               </div>
               <h2 className="text-2xl md:text-3xl font-display font-bold text-text uppercase italic tracking-tight leading-none">
-                {activeTab === 'landing' ? 'Landing Page' : activeTab === 'about' ? 'About Page' : activeTab === 'live-feed' ? 'Levels and Signals' : activeTab}
+                {activeTab === 'landing' ? 'Landing Page' : activeTab === 'about' ? 'About Page' : activeTab === 'live-feed' ? 'Levels and Signals' : activeTab === 'brokers' ? 'Brokers Referrals' : activeTab}
               </h2>
            </div>
            
@@ -392,12 +564,25 @@ export default function Admin() {
                      order: (activeTab === 'landing' ? landingSections : aboutSections).length 
                    });
                    setShowModal(true);
+                 } else if (activeTab === 'brokers') {
+                   setEditingItem({
+                     id: 'broker-' + Date.now(),
+                     brokerName: '',
+                     logoUrl: '',
+                     referralLink: '',
+                     description: '',
+                     rating: 5,
+                     badge: 'Trusted Partner',
+                     order: brokerReferrals.length,
+                     isVisible: true
+                   });
+                   setShowModal(true);
                  } else {
                    setEditingItem(null);
                    setShowModal(true);
                  }
                }}
-               className="w-full md:w-auto px-6 py-2.5 bg-accent text-primary rounded-lg text-[10px] font-bold uppercase tracking-[0.25em] hover:bg-text hover:text-primary transition-all shadow-[0_0_20px_rgba(34,197,94,0.15)] flex items-center justify-center space-x-2 italic"
+               className="w-full md:w-auto px-6 py-2.5 bg-accent text-primary rounded-lg text-[10px] font-bold uppercase tracking-[0.25em] hover:brightness-110 hover:scale-[1.02] transition-all shadow-[0_0_20px_rgba(34,197,94,0.15)] flex items-center justify-center space-x-2 italic"
              >
                <Plus className="w-4 h-4" />
                <span>Initialize New Node</span>
@@ -548,7 +733,7 @@ export default function Admin() {
                    className={`px-16 py-6 rounded-md text-[11px] font-black uppercase tracking-[0.4em] transition-all relative z-10 italic overflow-hidden group ${
                      liveSession.active 
                      ? 'bg-red-600 text-white shadow-[0_0_40px_rgba(220,38,38,0.3)] scale-105' 
-                     : 'bg-accent text-primary hover:bg-text hover:text-primary transition-all shadow-[0_0_30px_rgba(34,197,94,0.2)]'
+                     : 'bg-accent text-primary hover:brightness-110 hover:scale-[1.02] transition-all shadow-[0_0_30px_rgba(34,197,94,0.2)]'
                    }`}
                  >
                    <span className="relative z-10">{liveSession.active ? 'TERMINATE_LIVE' : 'INITIALIZE_LIVE'}</span>
@@ -592,17 +777,180 @@ export default function Admin() {
 
 
 
-              <div className="bg-accent/5 border border-accent/20 p-10 rounded-xl flex items-start space-x-6 relative group overflow-hidden">
-                 <div className="absolute inset-0 bg-premium-grid opacity-5"></div>
-                 <div className="w-14 h-14 bg-accent/10 rounded-full flex items-center justify-center flex-shrink-0 text-accent border border-accent/20">
-                    <Lock className="w-6 h-6" />
+              {/* Subscription Pricing Protocols */}
+              <div className="border border-premium-border/30 p-8 md:p-10 rounded-3xl bg-subtle/20 space-y-6 relative overflow-hidden mb-8">
+                 <div className="absolute inset-0 bg-premium-grid opacity-[0.03] pointer-events-none"></div>
+                 <div className="space-y-2 relative z-10">
+                    <div className="text-[9px] font-black text-accent uppercase tracking-[0.4em] italic flex items-center">
+                       <div className="w-6 h-[1px] bg-accent mr-3"></div>
+                       Financial Ledger Protocols
+                    </div>
+                    <h5 className="font-display font-black text-text uppercase italic tracking-wider text-2xl">Subscription Rates</h5>
+                    <p className="text-text-muted/60 text-xs italic">Configure real-time licensing access fees for trader passes.</p>
                  </div>
-                 <div className="relative z-10">
-                    <h5 className="font-display font-black text-text uppercase italic tracking-wider mb-2 text-xl">Governance Protocol Note</h5>
-                    <p className="text-gray-500 text-lg font-body italic leading-relaxed">
-                      Ensure your broadcast nodes are restricted for authorized intelligence personnel only. 
-                      Activating "LIVE" status will trigger a system-wide interrupt for all active nodes.
-                    </p>
+
+                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6 relative z-10">
+                    <div className="space-y-2">
+                       <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-widest italic block text-left">Monthly licensing (₹)</label>
+                       <input 
+                         type="number"
+                         value={subscriptionRates.monthlyPrice}
+                         onChange={(e) => setSubscriptionRates(prev => ({ ...prev, monthlyPrice: Number(e.target.value) }))}
+                         className="w-full bg-subtle border border-premium-border/55 rounded-xl px-6 py-4 focus:border-accent text-text outline-none font-mono text-sm transition-all text-center font-bold"
+                       />
+                    </div>
+                    <div className="space-y-2">
+                       <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-widest italic block text-left">Quarterly licensing (₹)</label>
+                       <input 
+                         type="number"
+                         value={subscriptionRates.quarterlyPrice}
+                         onChange={(e) => setSubscriptionRates(prev => ({ ...prev, quarterlyPrice: Number(e.target.value) }))}
+                         className="w-full bg-subtle border border-premium-border/55 rounded-xl px-6 py-4 focus:border-accent text-text outline-none font-mono text-sm transition-all text-center font-bold"
+                       />
+                    </div>
+                    <div className="space-y-2">
+                       <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-widest italic block text-left">Yearly licensing (₹)</label>
+                       <input 
+                         type="number"
+                         value={subscriptionRates.yearlyPrice}
+                         onChange={(e) => setSubscriptionRates(prev => ({ ...prev, yearlyPrice: Number(e.target.value) }))}
+                         className="w-full bg-subtle border border-premium-border/55 rounded-xl px-6 py-4 focus:border-accent text-text outline-none font-mono text-sm transition-all text-center font-bold"
+                       />
+                    </div>
+                 </div>
+
+                 <div className="flex justify-end pt-2 relative z-10">
+                    <button 
+                      onClick={async () => {
+                        setIsSaving(true);
+                        try {
+                          await storage.saveSettings('subscriptions', subscriptionRates);
+                          alert("Subscription rates synchronized successfully.");
+                        } catch (err) {
+                          alert("Failed to synchronize subscription structures.");
+                        } finally {
+                          setIsSaving(false);
+                        }
+                      }}
+                      className="px-10 py-5 bg-accent text-primary text-[10px] font-black uppercase tracking-widest hover:brightness-110 hover:scale-[1.02] transition-all rounded-md italic flex items-center space-x-2 animate-pulse"
+                    >
+                      <span>SYNCHRONIZE_PRICING</span>
+                    </button>
+                 </div>
+              </div>
+
+              {/* Telegram Dispatch Configuration */}
+              <div className="border border-premium-border/30 p-8 md:p-10 rounded-3xl bg-subtle/20 space-y-6 relative overflow-hidden mb-8">
+                 <div className="absolute inset-0 bg-premium-grid opacity-[0.03] pointer-events-none"></div>
+                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
+                    <div className="space-y-2">
+                       <div className="text-[9px] font-black text-accent uppercase tracking-[0.4em] italic flex items-center">
+                          <div className="w-6 h-[1px] bg-accent mr-3"></div>
+                          External Dispatch Protocols
+                       </div>
+                       <h5 className="font-display font-black text-text uppercase italic tracking-wider text-2xl">Telegram Bot Integration</h5>
+                       <p className="text-text-muted/60 text-xs italic">Sync active signals directly to your Telegram channel or workspace group.</p>
+                    </div>
+
+                    <div className="flex items-center space-x-3 bg-black/35 px-4 py-3 rounded-2xl border border-premium-border/30">
+                       <span className="text-[10px] font-black uppercase tracking-widest text-text-muted/60">Auto-Dispatch active</span>
+                       <button
+                         onClick={() => setTelegramSettings(prev => ({ ...prev, enabled: !prev.enabled }))}
+                         className={`w-12 h-6 rounded-full p-1 transition-all ${
+                           telegramSettings.enabled ? 'bg-accent' : 'bg-premium-border/40'
+                         }`}
+                       >
+                         <div className={`w-4 h-4 rounded-full bg-white transition-all transform ${
+                           telegramSettings.enabled ? 'translate-x-6' : 'translate-x-0'
+                         }`} />
+                       </button>
+                    </div>
+                 </div>
+
+                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 relative z-10">
+                    <div className="space-y-2 text-left">
+                       <div className="flex justify-between items-center text-left">
+                          <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-widest italic block">Telegram Bot Token</label>
+                          {telegramErrors.botToken && (
+                             <span className="text-[9px] text-red-400 font-mono italic font-bold">Invalid Format</span>
+                          )}
+                       </div>
+                       <div className="relative">
+                          <input 
+                            type={showBotToken ? "text" : "password"}
+                            value={telegramSettings.botToken}
+                            onChange={(e) => {
+                              setTelegramSettings(prev => ({ ...prev, botToken: e.target.value }));
+                              if (telegramErrors.botToken) {
+                                setTelegramErrors(prev => ({ ...prev, botToken: undefined }));
+                              }
+                            }}
+                            className={`w-full bg-subtle border ${
+                              telegramErrors.botToken ? 'border-red-500/80 focus:border-red-500' : 'border-premium-border/55 focus:border-accent'
+                            } rounded-xl pl-6 pr-12 py-4 text-text outline-none font-mono text-xs transition-all font-semibold`}
+                            placeholder="1234567890:ABCdefGhIJKlmNoPQRsTUVwxyZ..."
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowBotToken(!showBotToken)}
+                            className="absolute right-4 top-1/2 -translate-y-1/2 text-text-muted hover:text-text h-5 w-5 flex items-center justify-center transition-all"
+                          >
+                            {showBotToken ? (
+                              <EyeOff className="w-4 h-4" />
+                            ) : (
+                              <Eye className="w-4 h-4" />
+                            )}
+                          </button>
+                       </div>
+                       {telegramErrors.botToken && (
+                          <p className="text-[10px] text-red-500 font-semibold font-mono italic mt-1 text-left">{telegramErrors.botToken}</p>
+                       )}
+                       <p className="text-[8px] text-text-muted/40 font-mono uppercase tracking-wider block text-left">Obtained from BotFather on Telegram (e.g., 583921...:AAH...)</p>
+                    </div>
+
+                    <div className="space-y-2 text-left">
+                       <div className="flex justify-between items-center text-left">
+                          <label className="text-[10px] font-black text-text-muted/60 uppercase tracking-widest italic block">Telegram Group / Channel Chat ID</label>
+                          {telegramErrors.chatId && (
+                             <span className="text-[9px] text-red-400 font-mono italic font-bold">Invalid Format</span>
+                          )}
+                       </div>
+                       <input 
+                         type="text"
+                         value={telegramSettings.chatId}
+                         onChange={(e) => {
+                           setTelegramSettings(prev => ({ ...prev, chatId: e.target.value }));
+                           if (telegramErrors.chatId) {
+                             setTelegramErrors(prev => ({ ...prev, chatId: undefined }));
+                           }
+                         }}
+                         className={`w-full bg-subtle border ${
+                           telegramErrors.chatId ? 'border-red-500/80 focus:border-red-500' : 'border-premium-border/55 focus:border-accent'
+                         } rounded-xl px-6 py-4 text-text outline-none font-mono text-xs transition-all font-semibold`}
+                         placeholder="-100xxxxxxxxxx or @yourchannel"
+                       />
+                       {telegramErrors.chatId && (
+                          <p className="text-[10px] text-red-500 font-semibold font-mono italic mt-1 text-left">{telegramErrors.chatId}</p>
+                       )}
+                       <p className="text-[8px] text-text-muted/40 font-mono uppercase tracking-wider block text-left">E.g., @mychannel or numeric ID starting with -100 (e.g. -1002394871)</p>
+                    </div>
+                 </div>
+
+                 <div className="flex flex-col sm:flex-row justify-end gap-3 pt-2 relative z-10">
+                    <button 
+                      onClick={handleTestTelegram}
+                      disabled={isSaving}
+                      className="px-8 py-5 border border-premium-border/60 text-text hover:border-accent hover:text-accent text-[10px] font-black uppercase tracking-widest transition-all rounded-md italic flex items-center justify-center space-x-2"
+                    >
+                      <span>TEST_TELEGRAM_DISPATCH</span>
+                    </button>
+                    <button 
+                      onClick={handleSaveTelegram}
+                      disabled={isSaving}
+                      className="px-10 py-5 bg-accent text-primary text-[10px] font-black uppercase tracking-widest hover:brightness-110 hover:scale-[1.02] transition-all rounded-md italic flex items-center justify-center space-x-2 animate-pulse"
+                    >
+                      <span>SYNCHRONIZE_TELEGRAM_BOT</span>
+                    </button>
                  </div>
               </div>
             </div>
@@ -1112,6 +1460,64 @@ export default function Admin() {
           {activeTab === 'live-feed' && (
             <AdminFeedPanel />
           )}
+          {activeTab === 'brokers' && (
+            <div className="p-6 md:p-8 space-y-8">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xl font-display font-black text-text uppercase italic tracking-tight">Active Recommended <span className="text-accent underline underline-offset-4 decoration-accent/20">Brokers</span></h3>
+                <div className="text-[9px] font-black text-text-muted/60 uppercase tracking-[0.2em] italic flex items-center">
+                  Sequence Optimization Active
+                </div>
+              </div>
+
+              <div className="space-y-4 md:space-y-6">
+                {brokerReferrals.map((broker, idx) => (
+                  <div key={broker.id} className={`flex flex-col md:flex-row md:items-center p-6 md:p-8 rounded-xl border transition-all duration-500 group space-y-4 md:space-y-0 ${broker.isVisible ? 'bg-subtle border-premium-border/50 hover:border-accent/40' : 'bg-dark-card/40 border-premium-border/30 opacity-40'}`}>
+                    <div className="flex flex-row md:flex-col space-x-4 md:space-x-0 md:space-y-3 mr-0 md:mr-8 justify-center md:justify-start">
+                      <button onClick={() => reorderBroker(broker.id, 'up')} disabled={idx === 0} className="text-text-muted/60 hover:text-accent disabled:opacity-0 transition-colors p-2"><ArrowUp className="w-5 h-5" /></button>
+                      <button onClick={() => reorderBroker(broker.id, 'down')} disabled={idx === brokerReferrals.length - 1} className="text-text-muted/60 hover:text-accent disabled:opacity-0 transition-colors p-2"><ArrowDown className="w-5 h-5" /></button>
+                    </div>
+                    {broker.logoUrl && (
+                      <div className="w-16 h-16 rounded-xl overflow-hidden border border-premium-border/40 bg-black/40 flex items-center justify-center p-1 relative shrink-0">
+                        <img src={broker.logoUrl} alt={broker.brokerName} className="w-full h-full object-cover rounded-lg" referrerPolicy="no-referrer" />
+                      </div>
+                    )}
+                    <div className="flex-grow text-center md:text-left md:ml-6">
+                      <div className="flex flex-col md:flex-row md:items-center md:space-x-4 mb-2 gap-2">
+                        {broker.badge && <span className="inline-block self-center md:self-auto px-3 py-1 rounded-md bg-accent/10 border border-accent/20 text-accent text-[9px] font-black uppercase tracking-[0.2em] italic">{broker.badge}</span>}
+                        <h4 className="font-display font-black text-text uppercase italic tracking-tight text-lg md:text-xl group-hover:text-accent transition-colors">{broker.brokerName}</h4>
+                        <div className="flex items-center text-amber-400 text-xs justify-center md:justify-start">
+                          {Array.from({ length: broker.rating || 5 }).map((_, i) => (
+                            <Star key={i} className="w-3.5 h-3.5 fill-current" />
+                          ))}
+                        </div>
+                      </div>
+                      <p className="text-sm text-text-muted max-w-2xl mb-1">{broker.description}</p>
+                      <a href={broker.referralLink} target="_blank" rel="noopener noreferrer" className="text-[10px] font-mono hover:underline inline-flex items-center text-accent tracking-wider font-bold">
+                        <LinkIcon className="w-3.5 h-3.5 mr-1" />
+                        {broker.referralLink}
+                      </a>
+                    </div>
+                    <div className="flex items-center justify-center md:justify-end space-x-4">
+                      <button onClick={() => toggleBrokerVisibility(broker.id)} className={`p-3 rounded-xl border border-premium-border/20 transition-all ${broker.isVisible ? 'text-accent bg-accent/5 border-accent/20' : 'text-text-muted/60 hover:bg-subtle'}`}>
+                        {broker.isVisible ? <Eye className="w-5 h-5" /> : <EyeOff className="w-5 h-5" />}
+                      </button>
+                      <button onClick={() => { setEditingItem(broker); setShowModal(true); }} className="p-3 text-text-muted/40 hover:text-text hover:bg-subtle border border-premium-border/30 rounded-xl transition-all">
+                        <Edit2 className="w-5 h-5" />
+                      </button>
+                      <button onClick={() => setShowDeleteConfirm({ id: broker.id, type: 'brokers' })} className="p-3 text-text-muted/70 hover:text-red-500 hover:bg-red-500/5 border border-premium-border/30 rounded-xl transition-all">
+                        <Trash2 className="w-5 h-5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                {brokerReferrals.length === 0 && (
+                  <div className="text-center py-12 bg-subtle/20 border border-dashed border-premium-border/30 rounded-2xl text-[11px] font-black uppercase tracking-[0.4em] text-text-muted/60 italic">
+                    No Broker Partners Registered. Click 'Initialize New Node' to build one.
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
       </main>
 
       {/* Course/Testimonial Modal */}
@@ -1147,7 +1553,8 @@ export default function Admin() {
                     activeTab === 'landing' ? 'Segment' :
                     activeTab === 'about' ? 'Section' :
                     activeTab === 'careers' ? 'Role' : 
-                    activeTab === 'courses' ? 'Track' : 'Data'
+                    activeTab === 'courses' ? 'Track' : 
+                    activeTab === 'brokers' ? 'Broker' : 'Data'
                   }
                 </h3>
               </div>
@@ -1265,6 +1672,33 @@ export default function Admin() {
                         const exists = prev.find(j => j.id === id);
                         if (exists) return prev.map(j => j.id === id ? finalData : j);
                         return [finalData, ...prev];
+                      });
+
+                      setShowModal(false);
+                    } catch (e) {
+                      console.error(e);
+                      alert("Save failed");
+                    } finally {
+                      setIsSaving(false);
+                    }
+                  }}
+                />
+              ) : activeTab === 'brokers' ? (
+                <BrokerForm
+                  initialData={editingItem}
+                  isSaving={isSaving}
+                  onSave={async (data) => {
+                    if (isSaving) return;
+                    setIsSaving(true);
+                    try {
+                      const id = (editingItem && editingItem.id) || Date.now().toString();
+                      const finalData = { ...data, id };
+                      await storage.saveItem(STORAGE_KEYS.BROKER_REFERRALS, id, finalData);
+                      
+                      setBrokerReferrals(prev => {
+                        const exists = prev.find(b => b.id === id);
+                        if (exists) return prev.map(b => b.id === id ? finalData : b).sort((x, y) => x.order - y.order);
+                        return [...prev, finalData].sort((x, y) => x.order - y.order);
                       });
 
                       setShowModal(false);
@@ -1584,9 +2018,9 @@ function LandingSectionForm({ initialData, onSave, isSaving }: { initialData: an
       const path = `landing/media/${Date.now()}_${file.name}`;
       const url = await storage.uploadFile(file, path);
       updateMedia(index, 'url', url);
-    } catch (err) {
+    } catch (err: any) {
       console.error("Upload failed", err);
-      alert("Upload failed.");
+      alert(err?.message || "Upload failed.");
     } finally {
       setIsProcessing(false);
     }
@@ -2084,9 +2518,9 @@ function AdvertisementForm({ initialData, onSave, isSaving: isParentSaving }: { 
       const path = `ads/${Date.now()}_${file.name}`;
       const url = await storage.uploadFile(file, path);
       setFormData({ ...formData, url });
-    } catch (err) {
+    } catch (err: any) {
       console.error("Upload failed", err);
-      alert("Upload failed.");
+      alert(err?.message || "Upload failed.");
     } finally {
       setIsUploading(false);
     }
@@ -2271,7 +2705,23 @@ function CourseForm({ initialData, onSave, isSaving: isParentSaving }: { initial
   useEffect(() => {
     // Only metadata counts towards the course document limit now
     const { lessons, ...meta } = formData;
-    setDataSize(JSON.stringify(meta).length);
+    let safeString = '';
+    try {
+      const cache = new Set();
+      safeString = JSON.stringify(meta, (key, value) => {
+        if (typeof value === 'object' && value !== null) {
+          if (cache.has(value)) {
+            return; // discard circular references
+          }
+          cache.add(value);
+        }
+        return value;
+      });
+    } catch (e) {
+      console.warn("Circular reference detected in metadata stringification", e);
+      safeString = '';
+    }
+    setDataSize(safeString.length);
   }, [formData]);
 
   const addLesson = () => {
@@ -2334,9 +2784,9 @@ function CourseForm({ initialData, onSave, isSaving: isParentSaving }: { initial
       const url = await storage.uploadFile(file, path);
       const updatedData = { ...formData, thumbnail: url };
       setFormData(updatedData);
-    } catch (err) {
+    } catch (err: any) {
       console.error("Thumbnail upload failed", err);
-      alert("Failed to upload thumbnail.");
+      alert(err?.message || "Failed to upload thumbnail.");
     } finally {
       setIsUploading(false);
     }
@@ -2703,9 +3153,9 @@ function LessonForm({ initialData, onSave, onCancel }: { initialData: Lesson | n
           ...prev, 
           additionalImages: [...(prev.additionalImages || []), ...newImages] 
         }));
-      } catch (err) {
+      } catch (err: any) {
         console.error("Resource upload failed", err);
-        alert("Failed to upload some images.");
+        alert(err?.message || "Failed to upload some images.");
       } finally {
         setIsUploadingResource(false);
       }
@@ -2733,9 +3183,9 @@ function LessonForm({ initialData, onSave, onCancel }: { initialData: Lesson | n
       } else {
         setFormData(prev => ({ ...prev, videoUrl: url, type: 'VIDEO' }));
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("Upload failed", err);
-      alert("Upload failed.");
+      alert(err?.message || "Upload failed.");
     } finally {
       setIsUploading(false);
     }
@@ -2956,3 +3406,93 @@ function LessonForm({ initialData, onSave, onCancel }: { initialData: Lesson | n
     </form>
   );
 }
+
+function BrokerForm({ initialData, onSave, isSaving }: { initialData: any, onSave: (data: any) => void, isSaving: boolean }) {
+  const [formData, setFormData] = useState(initialData || {
+    brokerName: '', logoUrl: '', referralLink: '', description: '', rating: 5, badge: 'Trusted Partner', isVisible: true, order: 0
+  });
+
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); onSave(formData); }} className="space-y-10">
+      <div className="space-y-3">
+        <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2">Broker Name</label>
+        <input 
+          required 
+          value={formData.brokerName} 
+          onChange={e => setFormData({ ...formData, brokerName: e.target.value })} 
+          className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-8 py-5 text-lg font-black text-text focus:border-accent outline-none backdrop-blur-xl transition-all placeholder:text-text-muted/40" 
+          placeholder="e.g. Exness, XM, OctaFX" 
+        />
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+        <div className="space-y-3">
+          <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2 text-left">Referral Link URL</label>
+          <input 
+            required 
+            type="url"
+            value={formData.referralLink} 
+            onChange={e => setFormData({ ...formData, referralLink: e.target.value })} 
+            className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-6 py-4 text-sm text-text focus:border-accent outline-none font-bold placeholder:text-text-muted/40" 
+            placeholder="https://exness.com/referral/abc" 
+          />
+        </div>
+        <div className="space-y-3">
+          <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2 text-left">Custom Logo URL (Optional)</label>
+          <input 
+            value={formData.logoUrl || ''} 
+            onChange={e => setFormData({ ...formData, logoUrl: e.target.value })} 
+            className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-6 py-4 text-sm text-text focus:border-accent outline-none font-bold placeholder:text-text-muted/40" 
+            placeholder="https://example.com/logo.png" 
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+        <div className="space-y-3">
+          <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2 text-left">Promotional Custom Badge</label>
+          <input 
+            value={formData.badge || ''} 
+            onChange={e => setFormData({ ...formData, badge: e.target.value })} 
+            className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-6 py-4 text-sm text-text focus:border-accent outline-none font-bold placeholder:text-text-muted/40" 
+            placeholder="e.g. Low Spreads, Recommended" 
+          />
+        </div>
+        <div className="space-y-3">
+          <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2 text-left">Rating Score (1-5 Stars)</label>
+          <select 
+            value={formData.rating || 5} 
+            onChange={e => setFormData({ ...formData, rating: Number(e.target.value) })} 
+            className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-6 py-4 text-sm text-text focus:border-accent outline-none font-bold select-input"
+          >
+            <option value={5}>⭐⭐⭐⭐⭐ (5 Stars)</option>
+            <option value={4}>⭐⭐⭐⭐ (4 Stars)</option>
+            <option value={3}>⭐⭐⭐ (3 Stars)</option>
+            <option value={2}>⭐⭐ (2 Stars)</option>
+            <option value={1}>⭐ (1 Star)</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <label className="text-[10px] font-black text-text-muted/70 uppercase tracking-[0.3em] italic px-2">Broker Overview / Description</label>
+        <textarea 
+          required 
+          value={formData.description} 
+          onChange={e => setFormData({ ...formData, description: e.target.value })} 
+          className="w-full bg-subtle border border-premium-border/50 rounded-2xl px-8 py-6 h-36 resize-none font-medium text-text-muted/80 leading-relaxed focus:border-accent outline-none" 
+          placeholder="Briefly describe the pricing, execution features, or special benefits of this broker..." 
+        />
+      </div>
+
+      <button
+        type="submit"
+        disabled={isSaving}
+        className="w-full bg-accent text-primary py-5 rounded-2xl text-[11px] font-black uppercase tracking-[0.4em] hover:bg-text hover:text-primary transition-all disabled:opacity-50 italic"
+      >
+        {isSaving ? 'Synchronizing Node...' : 'Commit Settings'}
+      </button>
+    </form>
+  );
+}
+

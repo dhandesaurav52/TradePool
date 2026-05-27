@@ -88,7 +88,7 @@ export default function Contact() {
                 </div>
                 <div>
                   <h4 className="font-display font-semibold text-text text-xl uppercase tracking-tight">Email Us</h4>
-                  <p className="text-sm text-text font-bold uppercase tracking-widest mt-1">info@tradepoolacademy.com</p>
+                  <a href="mailto:infotradepool@gmail.com" className="text-sm text-text hover:text-accent font-bold uppercase tracking-widest mt-1 block transition-colors">infotradepool@gmail.com</a>
                 </div>
               </div>
 

@@ -96,6 +96,23 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
     operationType,
     path
   }
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  let safeErrStr = '';
+  try {
+    const cache = new Set();
+    safeErrStr = JSON.stringify(errInfo, (key, value) => {
+      if (typeof value === 'object' && value !== null) {
+        if (cache.has(value)) {
+          return; // discard circular references
+        }
+        cache.add(value);
+      }
+      return value;
+    });
+  } catch (e) {
+    console.warn("Circular reference detected in Firestore error structure", e);
+    safeErrStr = JSON.stringify({ error: String(error), operationType, path });
+  }
+
+  console.error('Firestore Error: ', safeErrStr);
+  throw new Error(safeErrStr);
 }

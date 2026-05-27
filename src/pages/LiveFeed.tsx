@@ -22,7 +22,11 @@ import {
   Shield,
   Sparkles,
   Loader2,
-  CheckCircle2
+  CheckCircle2,
+  Star,
+  Sun,
+  Calendar,
+  Globe
 } from 'lucide-react';
 import { db } from '../lib/firebase';
 import { collection, query, orderBy, onSnapshot, doc, setDoc, getDoc } from 'firebase/firestore';
@@ -38,9 +42,13 @@ export default function LiveFeed() {
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [timeframeTab, setTimeframeTab] = useState<'daily' | 'weekly' | 'monthly'>('daily');
+  const [freshOnly, setFreshOnly] = useState<boolean>(true);
+  const [viewDensity, setViewDensity] = useState<'cozy' | 'compact'>('cozy');
   
   // Custom interactive mock "active users" counter that increases and shifts realistically
   const [activeUsers, setActiveUsers] = useState(144);
+  const [brokers, setBrokers] = useState<any[]>([]);
   const { user, login, isAdmin } = useAuth();
 
   // Subscription states
@@ -51,9 +59,9 @@ export default function LiveFeed() {
   }>({ status: 'free', plan: null, expiresAt: null });
 
   const [pricingPlans, setPricingPlans] = useState({
-    monthlyPrice: 1999,
-    quarterlyPrice: 4999,
-    yearlyPrice: 14999
+    monthlyPrice: 49,
+    quarterlyPrice: 149,
+    yearlyPrice: 399
   });
 
   // Billing states
@@ -63,9 +71,28 @@ export default function LiveFeed() {
   const [cardNumber, setCardNumber] = useState('');
   const [cardExpiry, setCardExpiry] = useState('');
   const [cardCvv, setCardCvv] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'razorpay' | 'simulated'>('razorpay');
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [paymentSuccess, setPaymentSuccess] = useState(false);
   const [billingError, setBillingError] = useState<string | null>(null);
+
+  const loadRazorpayScript = () => {
+    return new Promise<boolean>((resolve) => {
+      if (window.Razorpay) {
+        resolve(true);
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.async = true;
+      script.onload = () => resolve(true);
+      script.onerror = () => {
+        console.warn('Razorpay script load blocked or failed.');
+        resolve(false);
+      };
+      document.body.appendChild(script);
+    });
+  };
 
   useEffect(() => {
     // Fetch live market feed updates in real time
@@ -101,15 +128,32 @@ export default function LiveFeed() {
     };
   }, []);
 
+  // Fetch recommended brokers dynamically
+  useEffect(() => {
+    const qBrokers = query(collection(db, 'broker_referrals'));
+    const unsubBrokers = onSnapshot(qBrokers, (snap) => {
+      const list: any[] = [];
+      snap.forEach(d => {
+        list.push({ id: d.id, ...d.data() });
+      });
+      // Sort by assigned operational sequence order
+      list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+      setBrokers(list.filter(b => b.isVisible !== false));
+    }, (err) => {
+      console.warn("Could not sync broker referrals list:", err);
+    });
+    return () => unsubBrokers();
+  }, []);
+
   // Sync pricing plans from admin settings
   useEffect(() => {
     const unsubPr = onSnapshot(doc(db, 'settings', 'subscriptions'), (snap) => {
       if (snap.exists()) {
         const d = snap.data();
         setPricingPlans({
-          monthlyPrice: d.monthlyPrice ?? 1999,
-          quarterlyPrice: d.quarterlyPrice ?? 4999,
-          yearlyPrice: d.yearlyPrice ?? 14999
+          monthlyPrice: d.monthlyPrice ?? 49,
+          quarterlyPrice: d.quarterlyPrice ?? 149,
+          yearlyPrice: d.yearlyPrice ?? 399
         });
       }
     });
@@ -126,8 +170,15 @@ export default function LiveFeed() {
     const unsubSub = onSnapshot(userRef, (snap) => {
       if (snap.exists()) {
         const d = snap.data();
+        let isActive = d.subscriptionStatus === 'active';
+        if (isActive && d.subscriptionExpiresAt) {
+          const expDate = new Date(d.subscriptionExpiresAt);
+          if (expDate.getTime() < Date.now()) {
+            isActive = false; // Subscription expired! Must renew.
+          }
+        }
         setSubscription({
-          status: d.subscriptionStatus === 'active' ? 'active' : 'free',
+          status: isActive ? 'active' : 'free',
           plan: d.subscriptionPlan || null,
           expiresAt: d.subscriptionExpiresAt || null
         });
@@ -146,6 +197,147 @@ export default function LiveFeed() {
     setTimeout(() => setCopiedId(null), 1800);
   };
 
+  const handleRazorpaySubscription = async () => {
+    if (!user) return;
+    setIsProcessingPayment(true);
+    setBillingError(null);
+
+    const planPrices = {
+      monthly: pricingPlans.monthlyPrice,
+      quarterly: pricingPlans.quarterlyPrice,
+      yearly: pricingPlans.yearlyPrice,
+    };
+
+    const amount = planPrices[selectedPlan];
+
+    try {
+      const isScriptLoaded = await loadRazorpayScript();
+      if (!isScriptLoaded) {
+        setBillingError('Failed to load Razorpay payment gateway. Please check your network/sandbox.');
+        setIsProcessingPayment(false);
+        return;
+      }
+
+      // 1. Create Order on backend
+      const response = await fetch('/api/razorpay/order', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          amount: amount,
+          currency: 'INR',
+          receipt: `sub_${selectedPlan.substring(0, 3)}_${Date.now()}`,
+        }),
+      });
+
+      const contentType = response.headers.get('content-type');
+      if (!response.ok || !contentType || !contentType.includes('application/json')) {
+        const fallbackText = await response.text();
+        throw new Error(`Order endpoint error (Status: ${response.status}). Details: ${fallbackText.slice(0, 80)}`);
+      }
+
+      const orderData = await response.json();
+
+      if (!orderData.id) {
+        throw new Error('Failed to create order');
+      }
+
+      // 2. Open Razorpay Checkout
+      const options = {
+        key: (import.meta as any).env.VITE_RAZORPAY_KEY_ID,
+        amount: orderData.amount,
+        currency: orderData.currency,
+        name: 'TRADEPOOL',
+        description: `Trader Pass - ${selectedPlan.toUpperCase()} Plan`,
+        order_id: orderData.id,
+        handler: async (response: any) => {
+          // 3. Verify Payment on backend
+          try {
+            const verifyRes = await fetch('/api/razorpay/verify', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              }),
+            });
+
+            const verifyContentType = verifyRes.headers.get('content-type');
+            if (!verifyRes.ok || !verifyContentType || !verifyContentType.includes('application/json')) {
+              const fallbackText = await verifyRes.text();
+              throw new Error(`Payment verification failed on server (Status: ${verifyRes.status}).`);
+            }
+
+            const verifyData = await verifyRes.json();
+
+            if (verifyData.status === 'ok') {
+              const expiresAt = new Date();
+              if (selectedPlan === 'monthly') expiresAt.setMonth(expiresAt.getMonth() + 1);
+              else if (selectedPlan === 'quarterly') expiresAt.setMonth(expiresAt.getMonth() + 3);
+              else expiresAt.setFullYear(expiresAt.getFullYear() + 1);
+
+              // 4. Update User Subscription Status in Firestore
+              await setDoc(doc(db, 'users', user.uid), {
+                subscriptionStatus: 'active',
+                subscriptionPlan: selectedPlan,
+                subscriptionExpiresAt: expiresAt.toISOString(),
+                paymentId: response.razorpay_payment_id,
+                orderId: response.razorpay_order_id,
+              }, { merge: true });
+
+              setPaymentSuccess(true);
+              setIsProcessingPayment(false);
+
+              // Play gentle success beep
+              try {
+                const context = new (window.AudioContext || (window as any).webkitAudioContext)();
+                const osc = context.createOscillator();
+                const gain = context.createGain();
+                osc.connect(gain);
+                gain.connect(context.destination);
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(880, context.currentTime);
+                gain.gain.setValueAtTime(0.04, context.currentTime);
+                osc.start();
+                osc.stop(context.currentTime + 0.15);
+              } catch (e) {}
+            } else {
+              setBillingError('Payment verification failed. Please contact support.');
+              setIsProcessingPayment(false);
+            }
+          } catch (error) {
+            console.error('Verification Error:', error);
+            setBillingError('Payment verification failed.');
+            setIsProcessingPayment(false);
+          }
+        },
+        prefill: {
+          name: fullName || user.displayName || '',
+          email: user.email || '',
+        },
+        theme: {
+          color: '#F59E0B',
+        },
+        modal: {
+          ondismiss: () => {
+            setIsProcessingPayment(false);
+          }
+        }
+      };
+
+      const rzp1 = new (window as any).Razorpay(options);
+      rzp1.open();
+    } catch (err: any) {
+      console.error(err);
+      setBillingError(err.message || 'Failed to initiate Razorpay order.');
+      setIsProcessingPayment(false);
+    }
+  };
+
   // Compute Risk-to-Reward ratio
   const calculateRR = (entryStr: string, tpStr: string, slStr: string, action: 'BUY' | 'SELL') => {
     const entry = parseFloat(entryStr);
@@ -161,6 +353,22 @@ export default function LiveFeed() {
     return `1:${ratio}`;
   };
 
+  // Helper to determine if a broadcast timestamp was created within today (local/UTC date to allow auto-freshening)
+  const isToday = (timestamp: any) => {
+    if (!timestamp) return true;
+    try {
+      const date = timestamp.seconds ? new Date(timestamp.seconds * 1000) : new Date(timestamp);
+      const today = new Date();
+      return (
+        date.getDate() === today.getDate() &&
+        date.getMonth() === today.getMonth() &&
+        date.getFullYear() === today.getFullYear()
+      );
+    } catch {
+      return true;
+    }
+  };
+
   // Filtering messages
   const filteredMessages = messages.filter(msg => {
     const matchesType = filterType === 'all' || msg.type === filterType;
@@ -168,7 +376,18 @@ export default function LiveFeed() {
                           msg.message.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           (msg.signalData?.pair || '').toLowerCase().includes(searchQuery.toLowerCase());
     const matchesPinned = !pinnedOnly || msg.pinned;
-    return matchesType && matchesSearch && matchesPinned;
+    
+    // Timeframe filter: default to 'daily' if not set
+    const msgTimeframe = msg.timeframe || 'daily';
+    const matchesTimeframe = msgTimeframe === timeframeTab;
+
+    // Daily auto-freshen filter: if daily is selected and freshOnly is active, exclude standard daily from previous days
+    let matchesFreshness = true;
+    if (timeframeTab === 'daily' && freshOnly) {
+      matchesFreshness = isToday(msg.createdAt);
+    }
+
+    return matchesType && matchesSearch && matchesPinned && matchesTimeframe && matchesFreshness;
   });
 
   // Render proper timestamps
@@ -415,7 +634,105 @@ export default function LiveFeed() {
         )}
 
         {/* Empty State / Message Feed Grid */}
-        {loading ? (
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-8 items-start">
+          <div className="lg:col-span-3">
+            {/* Timeframe Horizons Navigation Tabs */}
+            <div className="bg-dark-card/30 border border-premium-border/60 rounded-3xl p-4 mb-6 backdrop-blur-md">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="flex bg-black/40 p-1.5 rounded-2xl border border-premium-border/30 w-full md:w-auto">
+                  <button
+                    onClick={() => setTimeframeTab('daily')}
+                    className={`flex-1 md:flex-initial flex items-center justify-center space-x-2 px-5 py-3 rounded-xl text-xs font-black uppercase tracking-wider transition-all duration-150 cursor-pointer ${
+                      timeframeTab === 'daily'
+                        ? 'bg-pool-green text-primary font-black shadow-lg shadow-pool-green/10'
+                        : 'text-text-muted/80 hover:text-text hover:bg-white/5'
+                    }`}
+                  >
+                    <Sun className="w-3.5 h-3.5" />
+                    <span>☀️ Daily Setup</span>
+                  </button>
+
+                  <button
+                    onClick={() => setTimeframeTab('weekly')}
+                    className={`flex-1 md:flex-initial flex items-center justify-center space-x-2 px-5 py-3 rounded-xl text-xs font-black uppercase tracking-wider transition-all duration-150 cursor-pointer ${
+                      timeframeTab === 'weekly'
+                        ? 'bg-pool-green text-primary font-black shadow-lg shadow-pool-green/10'
+                        : 'text-text-muted/80 hover:text-text hover:bg-white/5'
+                    }`}
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>📅 Weekly Swing</span>
+                  </button>
+
+                  <button
+                    onClick={() => setTimeframeTab('monthly')}
+                    className={`flex-1 md:flex-initial flex items-center justify-center space-x-2 px-5 py-3 rounded-xl text-xs font-black uppercase tracking-wider transition-all duration-150 cursor-pointer ${
+                      timeframeTab === 'monthly'
+                        ? 'bg-pool-green text-primary font-black shadow-lg shadow-pool-green/10'
+                        : 'text-text-muted/80 hover:text-text hover:bg-white/5'
+                    }`}
+                  >
+                    <Globe className="w-3.5 h-3.5" />
+                    <span>🌕 Monthly Play</span>
+                  </button>
+                </div>
+
+                {/* Horizon Metadata & Auto-freshen cleaning tool */}
+                <div className="flex flex-wrap items-center justify-between md:justify-end gap-3 px-1 md:px-0">
+                  {timeframeTab === 'daily' && (
+                    <button
+                      onClick={() => setFreshOnly(prev => !prev)}
+                      className={`inline-flex items-center space-x-2 px-4 py-2 text-xs font-mono font-bold uppercase rounded-xl transition border cursor-pointer ${
+                        freshOnly
+                          ? 'bg-pool-green/10 text-pool-green border-pool-green/20'
+                          : 'bg-subtle/30 text-text-muted/80 border-premium-border/20 hover:text-text'
+                      }`}
+                    >
+                      <Sparkles className={`w-3.5 h-3.5 ${freshOnly ? 'animate-pulse' : ''}`} />
+                      <span>{freshOnly ? "Today's Fresh Setup Only" : "All Past Historical Logs"}</span>
+                    </button>
+                  )}
+                  {timeframeTab === 'weekly' && (
+                    <div className="text-[10px] font-mono text-text-muted bg-white/5 border border-premium-border/30 px-3 py-2 rounded-xl">
+                      📅 Swing horizon: Preserved weekly for extended play ranges.
+                    </div>
+                  )}
+                  {timeframeTab === 'monthly' && (
+                    <div className="text-[10px] font-mono text-text-muted bg-white/5 border border-premium-border/30 px-3 py-2 rounded-xl">
+                      🌕 Blueprint outlook: Macro analysis updated monthly.
+                    </div>
+                  )}
+
+                  {/* Density controls */}
+                  <div className="flex bg-black/40 p-1 rounded-xl border border-premium-border/30 font-mono text-[9px] font-black uppercase tracking-wider select-none shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setViewDensity('cozy')}
+                      className={`px-3 py-1.5 rounded-lg transition-all duration-150 cursor-pointer ${
+                        viewDensity === 'cozy'
+                          ? 'bg-subtle text-white font-extrabold shadow'
+                          : 'text-text-muted/65 hover:text-text'
+                      }`}
+                    >
+                      💎 Cozy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewDensity('compact')}
+                      className={`px-3 py-1.5 rounded-lg transition-all duration-150 cursor-pointer ${
+                        viewDensity === 'compact'
+                          ? 'bg-pool-green text-primary font-black shadow-md shadow-pool-green/10'
+                          : 'text-text-muted/65 hover:text-text'
+                      }`}
+                    >
+                      ⚡ Compact
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {loading ? (
           <div className="flex flex-col items-center justify-center py-20 bg-dark-card/10 border border-premium-border/50 rounded-3xl backdrop-blur-md">
             <div className="w-12 h-12 rounded-full border-2 border-pool-green/20 border-t-pool-green animate-spin mb-4" />
             <span className="text-xs font-mono text-text-muted uppercase tracking-widest">Synchronizing Broadcast Feeds...</span>
@@ -431,10 +748,10 @@ export default function LiveFeed() {
             </p>
           </div>
         ) : (
-          <div className="space-y-6">
+          <div className={viewDensity === 'compact' ? "space-y-4" : "space-y-6"}>
             {filteredMessages.map((msg) => {
               const formattedTime = formatMsgTime(msg.createdAt);
-              const isLocked = !!msg.isPremium && subscription.status !== 'active' && !isAdmin;
+              const isLocked = msg.type === 'signal' && subscription.status !== 'active' && !isAdmin;
               
               // Distinguish Cards by Type
               return (
@@ -442,21 +759,23 @@ export default function LiveFeed() {
                   key={msg.id}
                   className={`group relative bg-dark-card/30 hover:bg-dark-card/45 border ${
                     msg.pinned ? 'border-red-500/20 shadow-lg shadow-red-950/5' : 'border-premium-border/60'
-                  } rounded-3xl overflow-hidden transition-all duration-300 backdrop-blur-sm`}
+                  } ${viewDensity === 'compact' ? 'rounded-2xl' : 'rounded-3xl'} overflow-hidden transition-all duration-300 backdrop-blur-sm`}
                 >
                   {/* Left accent lines for signal cards */}
                   {msg.type === 'signal' && (
-                    <div className={`absolute top-0 bottom-0 left-0 w-2 ${
+                    <div className={`absolute top-0 bottom-0 left-0 ${viewDensity === 'compact' ? 'w-1.5' : 'w-2'} ${
                       msg.signalData?.action === 'BUY' ? 'bg-pool-green' : 'bg-red-500'
                     }`} />
                   )}
 
-                  <div className="p-6 md:p-8">
+                  <div className={viewDensity === 'compact' ? "p-4 md:p-5" : "p-6 md:p-8"}>
                     {/* Top Row: Type Indicator, Timestamp, Pin Button / Flag */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                      <div className="flex items-center space-x-2">
+                    <div className={`flex flex-wrap items-center justify-between gap-3 ${viewDensity === 'compact' ? 'mb-2.5' : 'mb-4'}`}>
+                      <div className="flex items-center space-x-1.5 flex-wrap gap-y-1">
                         {msg.type === 'signal' && (
-                          <span className={`inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-wider font-mono ${
+                          <span className={`inline-flex items-center space-x-1.5 rounded-full font-black uppercase tracking-wider font-mono ${
+                            viewDensity === 'compact' ? 'px-2.5 py-0.5 text-[8px]' : 'px-3 py-1 text-[9px]'
+                          } ${
                             msg.signalData?.action === 'BUY' 
                               ? 'bg-pool-green/15 text-pool-green border border-pool-green/20' 
                               : 'bg-red-500/15 text-red-500 border border-red-500/20'
@@ -467,21 +786,27 @@ export default function LiveFeed() {
                         )}
 
                         {msg.type === 'alert' && (
-                          <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-wider font-mono bg-yellow-500/15 text-yellow-500 border border-yellow-500/20">
+                          <span className={`inline-flex items-center space-x-1.5 rounded-full font-black uppercase tracking-wider font-mono bg-yellow-500/15 text-yellow-500 border border-yellow-500/20 ${
+                            viewDensity === 'compact' ? 'px-2.5 py-0.5 text-[8px]' : 'px-3 py-1 text-[9px]'
+                          }`}>
                             <AlertCircle className="w-3 h-3" />
                             <span>Quick Alert</span>
                           </span>
                         )}
 
                         {msg.type === 'image' && (
-                          <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-wider font-mono bg-blue-500/15 text-blue-500 border border-blue-500/20">
+                          <span className={`inline-flex items-center space-x-1.5 rounded-full font-black uppercase tracking-wider font-mono bg-blue-500/15 text-blue-500 border border-blue-500/20 ${
+                            viewDensity === 'compact' ? 'px-2.5 py-0.5 text-[8px]' : 'px-3 py-1 text-[9px]'
+                          }`}>
                             <ImageIcon className="w-3 h-3" />
                             <span>Technical Analysis</span>
                           </span>
                         )}
 
                         {msg.type === 'tip' && (
-                          <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-wider font-mono bg-accent/15 text-accent border border-accent/20">
+                          <span className={`inline-flex items-center space-x-1.5 rounded-full font-black uppercase tracking-wider font-mono bg-accent/15 text-accent border border-accent/20 ${
+                            viewDensity === 'compact' ? 'px-2.5 py-0.5 text-[8px]' : 'px-3 py-1 text-[9px]'
+                          }`}>
                             <BookOpen className="w-3 h-3" />
                             <span>Psychology Tip</span>
                           </span>
@@ -489,17 +814,21 @@ export default function LiveFeed() {
 
                         {/* Pinned banner indicator */}
                         {msg.pinned && (
-                          <span className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-[9px] font-bold tracking-widest uppercase bg-red-500/10 text-red-500 border border-red-500/20">
+                          <span className={`inline-flex items-center space-x-1 rounded-full font-bold tracking-widest uppercase bg-red-500/10 text-red-500 border border-red-500/20 ${
+                            viewDensity === 'compact' ? 'px-2 py-0.5 text-[8px]' : 'px-2.5 py-1 text-[9px]'
+                          }`}>
                             <Pin className="w-2.5 h-2.5 fill-current" />
                             <span>Pinned</span>
                           </span>
                         )}
 
                         {/* Premium pulse badge */}
-                        {msg.isPremium && (
-                          <span className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-[9px] font-black tracking-widest uppercase bg-amber-500/15 text-amber-500 border border-amber-500/25 animate-pulse font-mono">
+                        {msg.type === 'signal' && (
+                          <span className={`inline-flex items-center space-x-1 rounded-full font-black tracking-widest uppercase bg-amber-500/15 text-amber-500 border border-amber-500/25 animate-pulse font-mono ${
+                            viewDensity === 'compact' ? 'px-2 py-0.5 text-[8px]' : 'px-2.5 py-1 text-[9px]'
+                          }`}>
                             <Lock className="w-2.5 h-2.5" />
-                            <span>Premium Tier</span>
+                            <span>Premium Signal</span>
                           </span>
                         )}
                       </div>
@@ -512,11 +841,15 @@ export default function LiveFeed() {
                     </div>
 
                     {/* Title and Base Message */}
-                    <div className="mb-4">
-                      <h3 className="text-xl font-bold text-text group-hover:text-pool-green transition-colors mb-2">
+                    <div className={viewDensity === 'compact' ? 'mb-3' : 'mb-4'}>
+                      <h3 className={`font-bold text-text group-hover:text-pool-green transition-colors ${
+                        viewDensity === 'compact' ? 'text-base md:text-lg mb-1' : 'text-xl mb-2'
+                      }`}>
                         {msg.title}
                       </h3>
-                      <p className="text-sm text-text-muted leading-relaxed whitespace-pre-wrap">
+                      <p className={`text-text-muted leading-relaxed whitespace-pre-wrap ${
+                        viewDensity === 'compact' ? 'text-xs' : 'text-sm'
+                      }`}>
                         {msg.message}
                       </p>
                     </div>
@@ -525,7 +858,9 @@ export default function LiveFeed() {
                     
                     {/* MESSAGE TYPE A: STRUCTURAL SIGNAL CARD */}
                     {msg.type === 'signal' && msg.signalData && (
-                      <div className="mt-6 bg-subtle/25 border border-premium-border/40 rounded-2xl p-5 md:p-6 relative overflow-hidden">
+                      <div className={`${
+                        viewDensity === 'compact' ? 'mt-3 p-4 rounded-xl' : 'mt-6 p-5 md:p-6 rounded-2xl'
+                      } bg-subtle/25 border border-premium-border/40 relative overflow-hidden`}>
                         {isLocked && (
                           <div className="absolute inset-0 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center z-10">
                             <div className="w-12 h-12 rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mb-3">
@@ -551,80 +886,153 @@ export default function LiveFeed() {
                         )}
 
                         <div className={isLocked ? "blur-sm pointer-events-none select-none opacity-10" : ""}>
-                          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-                            <div>
+                          <div className={`grid grid-cols-2 md:grid-cols-4 ${viewDensity === 'compact' ? 'gap-3 mb-4' : 'gap-4 mb-6'}`}>
+                            <div className={viewDensity === 'compact' ? 'bg-black/20 border border-premium-border/10 p-2 rounded-xl text-center md:text-left' : ''}>
                               <span className="mono-label !text-[9px] text-text-muted/50 uppercase">Asset Pair</span>
-                              <div className="text-lg font-black font-mono tracking-wider text-text mt-1">{msg.signalData.pair}</div>
+                              <div className={`${viewDensity === 'compact' ? 'text-sm' : 'text-lg'} font-black font-mono tracking-wider text-text mt-0.5`}>{msg.signalData.pair}</div>
                             </div>
-                            <div>
+                            <div className={viewDensity === 'compact' ? 'bg-black/20 border border-premium-border/10 p-2 rounded-xl text-center md:text-left' : ''}>
                               <span className="mono-label !text-[9px] text-text-muted/50 uppercase">Entry Price</span>
-                              <div className="text-lg font-black font-mono tracking-wider text-text mt-1">{msg.signalData.entry}</div>
+                              <div className={`${viewDensity === 'compact' ? 'text-sm' : 'text-lg'} font-black font-mono tracking-wider text-text mt-0.5`}>{msg.signalData.entry}</div>
                             </div>
-                            <div>
+                            <div className={viewDensity === 'compact' ? 'bg-black/20 border border-premium-border/10 p-2 rounded-xl text-center md:text-left' : ''}>
                               <span className="mono-label !text-[9px] text-text-muted/50 uppercase">Stop Loss (SL)</span>
-                              <div className="text-lg font-black font-mono tracking-wider text-red-500 mt-1">{msg.signalData.sl}</div>
+                              <div className={`${viewDensity === 'compact' ? 'text-sm' : 'text-lg'} font-black font-mono tracking-wider text-red-500 mt-0.5`}>{msg.signalData.sl}</div>
                             </div>
-                            <div>
+                            <div className={viewDensity === 'compact' ? 'bg-black/20 border border-premium-border/10 p-2 rounded-xl text-center md:text-left' : ''}>
                               <span className="mono-label !text-[9px] text-text-muted/50 uppercase">Target Profit (TP)</span>
-                              <div className="text-lg font-black font-mono tracking-wider text-pool-green mt-1">{msg.signalData.tp}</div>
+                              <div className={`${viewDensity === 'compact' ? 'text-sm' : 'text-lg'} font-black font-mono tracking-wider text-pool-green mt-0.5`}>{msg.signalData.tp}</div>
                             </div>
                           </div>
 
                           {/* Parameters, Risk Level & computed metrics bar */}
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-4 border-t border-premium-border/30">
-                            <div className="flex flex-wrap items-center gap-4">
-                              <div className="px-3 py-1 rounded-full bg-subtle/50 text-[10px] font-bold text-text-muted border border-premium-border/10 font-mono">
+                          <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                            viewDensity === 'compact' ? 'pt-3 border-t border-premium-border/10' : 'pt-4 border-t border-premium-border/30'
+                          }`}>
+                            <div className="flex flex-wrap items-center gap-2 md:gap-3">
+                              <div className={`rounded-full bg-subtle/50 text-[9px] font-bold text-text-muted border border-premium-border/10 font-mono ${
+                                viewDensity === 'compact' ? 'px-2.5 py-0.5' : 'px-3 py-1'
+                              }`}>
                                 Risk Level: <span className={`uppercase font-black ${
                                   msg.signalData.risk.toLowerCase().includes('high') ? 'text-red-500' : 
                                   msg.signalData.risk.toLowerCase().includes('low') ? 'text-pool-green' : 'text-yellow-500'
                                 }`}>{msg.signalData.risk}</span>
                               </div>
-                              <div className="px-3 py-1 rounded-full bg-pool-green/10 text-[10px] font-bold text-pool-green border border-pool-green/10 font-mono">
+                              <div className={`rounded-full bg-pool-green/10 text-[9px] font-bold text-pool-green border border-pool-green/10 font-mono ${
+                                viewDensity === 'compact' ? 'px-2.5 py-0.5' : 'px-3 py-1'
+                              }`}>
                                 Risk-Reward Ratio: <span className="font-black">{calculateRR(msg.signalData.entry, msg.signalData.tp, msg.signalData.sl, msg.signalData.action)}</span>
                               </div>
                             </div>
 
                             {/* Quick copy buttons */}
                             <button
+                              type="button"
                               onClick={() => handleCopyText(`TRADE: ${msg.signalData?.action} ${msg.signalData?.pair}\nEntry: ${msg.signalData?.entry}\nSL: ${msg.signalData?.sl}\nTP: ${msg.signalData?.tp}`, msg.id)}
-                              className="inline-flex items-center space-x-1.5 px-4.5 py-1.5 rounded-full bg-subtle/60 hover:bg-subtle border border-premium-border text-[10px] font-bold text-text-muted hover:text-text font-mono transition-colors"
+                              className={`inline-flex items-center space-x-1 rounded-full bg-subtle/60 hover:bg-subtle border border-premium-border text-[9.5px] font-bold text-text-muted hover:text-text font-mono transition-colors cursor-pointer ${
+                                viewDensity === 'compact' ? 'px-3 py-1' : 'px-4.5 py-1.5'
+                              }`}
                             >
                               {copiedId === msg.id ? (
                                 <>
                                   <Check className="w-3.5 h-3.5 text-pool-green" />
-                                  <span className="text-pool-green">Parameters Copied</span>
+                                  <span className="text-pool-green">Copied</span>
                                 </>
                               ) : (
                                 <>
                                   <Copy className="w-3.5 h-3.5" />
-                                  <span>Copy Parameters</span>
+                                  <span>Copy Params</span>
                                 </>
                               )}
                             </button>
                           </div>
 
                           {msg.signalData.note && (
-                            <div className="mt-4 pt-3 border-t border-premium-border/20 flex items-start space-x-2 text-xs text-text-muted italic">
-                              <Info className="w-3.5 h-3.5 text-pool-green shrink-0 mt-0.5" />
+                            <div className={`flex items-start space-x-2 text-[11px] text-text-muted/80 italic ${
+                              viewDensity === 'compact' ? 'mt-2.5 pt-2' : 'mt-4 pt-3'
+                            } border-t border-premium-border/10`}>
+                              <Info className="w-3 text-pool-green shrink-0 mt-0.5" />
                               <span>Note: {msg.signalData.note}</span>
+                            </div>
+                          )}
+
+                          {/* Dynamic Signal Image Attachment (Compact clickable preview) */}
+                          {msg.imageUrl && (
+                            <div className={`border-t border-premium-border/10 ${viewDensity === 'compact' ? 'mt-2.5 pt-2' : 'mt-4 pt-3'}`}>
+                              <div className="flex items-center space-x-3 bg-zinc-950/40 hover:bg-zinc-900/40 border border-premium-border/20 rounded-xl p-2 max-w-xs transition-colors group/sig-img">
+                                <div 
+                                  className="relative w-11 h-11 rounded-lg overflow-hidden shrink-0 border border-premium-border/30 bg-black cursor-pointer"
+                                  onClick={() => setSelectedImage(msg.imageUrl || null)}
+                                >
+                                  <img 
+                                    src={msg.imageUrl} 
+                                    className="w-full h-full object-cover group-hover/sig-img:scale-105 transition-transform" 
+                                    alt="Attached technical screenshot" 
+                                    referrerPolicy="no-referrer"
+                                  />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <div className="text-[8.5px] uppercase tracking-wider font-mono text-text-muted/45">Attached Analysis</div>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedImage(msg.imageUrl || null)}
+                                    className="text-[10px] text-pool-green hover:text-pool-green hover:underline font-mono uppercase tracking-wider font-extrabold flex items-center gap-1 mt-0.5"
+                                  >
+                                    <Maximize2 className="w-2.5 h-2.5" />
+                                    <span>Expand Chart</span>
+                                  </button>
+                                </div>
+                              </div>
                             </div>
                           )}
                         </div>
                       </div>
                     )}
 
+                    {/* MESSAGE TYPE B: ALERT/LEVEL CARD IMAGE ATTACHMENT */}
+                    {msg.type === 'alert' && msg.imageUrl && (
+                      <div className="mt-4 relative overflow-hidden">
+                        {isLocked ? (
+                          <div className="inline-flex items-center space-x-2 bg-amber-500/10 text-amber-500 border border-amber-500/20 px-3 py-1.5 rounded-xl font-mono text-[10px] uppercase font-bold">
+                            <Lock className="w-3.5 h-3.5 animate-pulse" />
+                            <span>Preview Attached Chart Locked</span>
+                          </div>
+                        ) : (
+                          <div className="flex items-center space-x-3 bg-zinc-950/40 hover:bg-zinc-900/40 border border-premium-border/20 rounded-xl p-2 max-w-sm transition-colors group/sig-img">
+                            <div 
+                              className="relative w-12 h-12 rounded-lg overflow-hidden shrink-0 border border-premium-border/30 bg-black cursor-pointer"
+                              onClick={() => setSelectedImage(msg.imageUrl || null)}
+                            >
+                              <img 
+                                src={msg.imageUrl} 
+                                className="w-full h-full object-cover group-hover/sig-img:scale-105 transition-transform" 
+                                alt="Attached technical screenshot" 
+                                referrerPolicy="no-referrer"
+                              />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="text-[10px] uppercase tracking-wider font-mono text-text-muted/60">Attached Level Chart</div>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedImage(msg.imageUrl || null)}
+                                className="text-[11px] text-pool-green hover:text-pool-green hover:underline font-mono uppercase tracking-wider font-extrabold flex items-center gap-1 mt-0.5"
+                              >
+                                <Maximize2 className="w-3 h-3" />
+                                <span>Expand Chart</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {/* MESSAGE TYPE C: IMAGE POST */}
                     {msg.type === 'image' && msg.imageUrl && (
-                      <div className="mt-4 relative bg-subtle/10 border border-premium-border/40 rounded-2xl overflow-hidden aspect-video max-h-[420px] group-img">
+                      <div className="mt-4 relative bg-zinc-900/30 border border-premium-border/25 rounded-2xl p-4 overflow-hidden max-w-md">
                         {isLocked && (
-                          <div className="absolute inset-0 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center z-10">
-                            <div className="w-12 h-12 rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mb-3">
-                              <Lock className="w-5 h-5 text-amber-500 animate-pulse" />
-                            </div>
-                            <h5 className="font-display font-black text-amber-500 text-sm tracking-wider uppercase">Premium Chart Locked</h5>
-                            <p className="text-[11px] text-zinc-400 max-w-sm mt-1 mb-4 italic">
-                              Unlock elite institutional charts, precise channel markups, and target price flags.
-                            </p>
+                          <div className="absolute inset-0 bg-primary/95 backdrop-blur-md flex flex-col items-center justify-center p-4 text-center z-10">
+                            <Lock className="w-4 h-4 text-amber-500 animate-pulse mb-1" />
+                            <h5 className="font-mono font-black text-amber-500 text-[9px] tracking-wider uppercase">Premium Chart Locked</h5>
                             <button
                               onClick={() => {
                                 if (!user) {
@@ -633,30 +1041,48 @@ export default function LiveFeed() {
                                   setShowBillingModal(true);
                                 }
                               }}
-                              className="px-6 py-2.5 bg-amber-500 text-black font-mono font-black text-[10px] tracking-widest rounded-full hover:bg-amber-400 active:scale-95 transition-all shadow-lg shadow-amber-500/20 uppercase"
+                              className="mt-1.5 px-4 py-1.5 bg-amber-500 text-black font-mono font-black text-[9px] tracking-widest rounded-full hover:bg-amber-400 active:scale-95 transition-all uppercase"
                             >
-                              {user ? "UNLOCK ACCESS PLAN" : "SIGN IN TO UNLOCK"}
+                              {user ? "UNLOCK SETUP" : "SIGN IN"}
                             </button>
                           </div>
                         )}
-                        <img 
-                          src={msg.imageUrl} 
-                          alt={msg.title} 
-                          className={`w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-500 ${isLocked ? "blur-xl opacity-10" : ""}`} 
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                        />
-                        {!isLocked && (
-                          <div className="absolute inset-0 bg-primary/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-[2px]">
+
+                        <div className={`flex items-center space-x-4 ${isLocked ? 'blur-sm select-none opacity-20' : ''}`}>
+                          <div 
+                            className="relative w-16 h-16 rounded-xl overflow-hidden shrink-0 border border-premium-border/30 bg-black cursor-pointer group/thumb"
+                            onClick={() => !isLocked && setSelectedImage(msg.imageUrl || null)}
+                          >
+                            <img 
+                              src={msg.imageUrl} 
+                              alt={msg.title} 
+                              className="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform" 
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                            />
+                            <div className="absolute inset-0 bg-black/20 opacity-0 group-hover/thumb:opacity-100 transition-opacity flex items-center justify-center">
+                              <Maximize2 className="w-3.5 h-3.5 text-pool-green" />
+                            </div>
+                          </div>
+                          
+                          <div className="flex-1 min-w-0">
+                            <span className="text-[9px] font-mono font-black uppercase tracking-wider text-pool-green bg-pool-green/10 px-2 py-0.5 rounded-md border border-pool-green/10">
+                              Technical Markup Chart
+                            </span>
+                            <p className="text-xs text-text-muted mt-1.5 leading-relaxed line-clamp-1">
+                              View full breakdown diagram with annotations.
+                            </p>
                             <button
-                              onClick={() => setSelectedImage(msg.imageUrl || null)}
-                              className="bg-primary/95 shadow-2xl p-4 rounded-full border border-premium-border hover:scale-115 active:scale-90 transition-all text-pool-green"
-                              title="Maximize chart"
+                              type="button"
+                              onClick={() => !isLocked && setSelectedImage(msg.imageUrl || null)}
+                              className="mt-1 text-[10px] text-pool-green font-mono font-extrabold uppercase tracking-wider hover:underline flex items-center gap-1"
+                              disabled={isLocked}
                             >
-                              <Maximize2 className="w-5 h-5" />
+                              <Maximize2 className="w-2.5 h-2.5" />
+                              <span>View Full Size</span>
                             </button>
                           </div>
-                        )}
+                        </div>
                       </div>
                     )}
 
@@ -676,6 +1102,74 @@ export default function LiveFeed() {
             })}
           </div>
         )}
+          </div>
+
+          {/* Recommended Brokers Sidebar Widget */}
+          <div className="space-y-6 lg:sticky lg:top-8 shrink-0">
+            <div className="bg-dark-card/45 border border-premium-border/80 rounded-3xl p-6 backdrop-blur-md relative overflow-hidden">
+              <div className="absolute top-0 right-0 w-32 h-32 bg-accent/5 rounded-full filter blur-[30px] pointer-events-none" />
+              <div className="flex items-center space-x-2.5 mb-4">
+                <Sparkles className="w-4 h-4 text-accent animate-pulse" />
+                <h3 className="text-sm font-display font-black text-text uppercase italic tracking-wider">Trading Partners</h3>
+              </div>
+              <p className="text-[11px] text-text-muted leading-relaxed mb-6 italic">
+                Access premium recommended brokers selected for elite execution speed, ultra-tight institutional spreads, and seamless capital routing.
+              </p>
+
+              <div className="space-y-4">
+                {brokers.map((broker) => (
+                  <a 
+                    key={broker.id}
+                    href={broker.referralLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block bg-subtle/50 hover:bg-subtle border border-premium-border/40 hover:border-accent/40 rounded-2xl p-4 transition-all duration-300 group"
+                  >
+                    <div className="flex items-start space-x-3.5">
+                      {broker.logoUrl ? (
+                        <div className="w-11 h-11 rounded-lg overflow-hidden shrink-0 border border-premium-border/30 bg-black/30 p-0.5 flex items-center justify-center">
+                          <img src={broker.logoUrl} alt={broker.brokerName} className="w-full h-full object-cover rounded" referrerPolicy="no-referrer" />
+                        </div>
+                      ) : (
+                        <div className="w-11 h-11 rounded-lg shrink-0 border border-premium-border/30 bg-black/30 flex items-center justify-center font-display font-black text-xs text-accent uppercase italic">
+                          {broker.brokerName.substring(0, 2)}
+                        </div>
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <h4 className="text-xs font-display font-black text-text uppercase italic truncate group-hover:text-accent transition-colors">{broker.brokerName}</h4>
+                          {broker.badge && (
+                            <span className="shrink-0 text-[7px] font-black uppercase text-accent tracking-widest px-1.5 py-0.5 rounded bg-accent/10 border border-accent/20 italic">
+                              {broker.badge}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-text-muted leading-tight line-clamp-2">{broker.description}</p>
+                        
+                        <div className="flex items-center text-[10px] text-amber-400 mt-2">
+                          <div className="flex items-center">
+                            {Array.from({ length: broker.rating || 5 }).map((_, i) => (
+                              <Star key={i} className="w-2.5 h-2.5 fill-current inline-block" />
+                            ))}
+                          </div>
+                          <span className="ml-auto inline-flex items-center text-[8px] font-mono text-accent font-extrabold uppercase tracking-wider group-hover:underline">
+                            Register <ExternalLink className="w-2 h-2 ml-1" />
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </a>
+                ))}
+                
+                {brokers.length === 0 && (
+                  <div className="text-center py-6 text-[10px] font-bold text-text-muted/60 uppercase tracking-wider italic">
+                    No Broker Partners Configured
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
 
       </div>
 
@@ -760,7 +1254,7 @@ export default function LiveFeed() {
                     Activate Trader Pass
                   </h3>
                   <p className="text-[11px] text-text-muted/60 mt-1 italic">
-                    Unlock institutional intelligence data. Sync a plan tier below to establish access.
+                    Unlock premium real-time signals for ₹49/- monthly. Cancel or renew anytime.
                   </p>
                 </div>
 
@@ -851,153 +1345,225 @@ export default function LiveFeed() {
                   </div>
                 </div>
 
-                {/* Dummy Card Input fields */}
-                <form 
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    setBillingError(null);
-                    setIsProcessingPayment(true);
-                    
-                    // Simulate processing gateway response latency
-                    setTimeout(async () => {
-                      try {
-                        const expiresAt = new Date();
-                        if (selectedPlan === 'monthly') expiresAt.setMonth(expiresAt.getMonth() + 1);
-                        else if (selectedPlan === 'quarterly') expiresAt.setMonth(expiresAt.getMonth() + 3);
-                        else expiresAt.setFullYear(expiresAt.getFullYear() + 1);
-
-                        // Save directly to Firestore user document
-                        await setDoc(doc(db, 'users', user.uid), {
-                          subscriptionStatus: 'active',
-                          subscriptionPlan: selectedPlan,
-                          subscriptionExpiresAt: expiresAt.toISOString()
-                        }, { merge: true });
-
-                        setPaymentSuccess(true);
-                        setIsProcessingPayment(false);
-
-                        // Soft audio chirp
-                        try {
-                          const context = new (window.AudioContext || (window as any).webkitAudioContext)();
-                          const osc = context.createOscillator();
-                          const gain = context.createGain();
-                          osc.connect(gain);
-                          gain.connect(context.destination);
-                          osc.type = 'sine';
-                          osc.frequency.setValueAtTime(880, context.currentTime);
-                          gain.gain.setValueAtTime(0.04, context.currentTime);
-                          osc.start();
-                          osc.stop(context.currentTime + 0.15);
-                        } catch (e) {}
-                      } catch (err) {
-                        console.error(err);
-                        setBillingError("Sync error. Please try again.");
-                        setIsProcessingPayment(false);
-                      }
-                    }, 1800);
-                  }} 
-                  className="space-y-4"
-                >
-                  <div className="text-[9px] text-text-muted/50 font-black uppercase tracking-wider font-mono">2. Enter Checkout Parameters (Simulated)</div>
-                  
-                  <div className="space-y-1">
-                    <label className="text-[9px] text-text-muted font-bold font-mono uppercase block">Cardholder Name</label>
-                    <input 
-                      type="text" 
-                      required
-                      placeholder="Jane Doe"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      className="w-full bg-primary/30 border border-premium-border/60 rounded-lg px-4 py-3 placeholder:text-text-muted/30 text-xs focus:border-accent text-text outline-none"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[9px] text-text-muted font-bold font-mono uppercase block">Card Number</label>
-                    <div className="relative">
-                      <input 
-                        type="text" 
-                        required
-                        maxLength={19}
-                        placeholder="4111 2222 3333 4444"
-                        value={cardNumber}
-                        onChange={(e) => {
-                          let v = e.target.value.replace(/\s+/g, '').replace(/[^0-9]/gi, '');
-                          let matches = v.match(/\d{4,16}/g);
-                          let match = matches && matches[0] || '';
-                          let parts = [];
-                          for (let i=0, len=match.length; i<len; i+=4) {
-                            parts.push(match.substring(i, i+4));
-                          }
-                          if (parts.length > 0) {
-                            setCardNumber(parts.join(' '));
-                          } else {
-                            setCardNumber(v);
-                          }
-                        }}
-                        className="w-full bg-primary/30 border border-premium-border/60 rounded-lg pl-10 pr-4 py-3 placeholder:text-text-muted/30 text-xs focus:border-accent text-text outline-none font-mono"
-                      />
-                      <CreditCard className="w-4 h-4 text-text-muted/50 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-1">
-                      <label className="text-[9px] text-text-muted font-bold font-mono uppercase block">Expiration</label>
-                      <input 
-                        type="text" 
-                        required
-                        maxLength={5}
-                        placeholder="MM/YY"
-                        value={cardExpiry}
-                        onChange={(e) => {
-                          let v = e.target.value.replace(/[^0-9]/g, '');
-                          if (v.length >= 2) {
-                            setCardExpiry(v.substring(0, 2) + '/' + v.substring(2, 4));
-                          } else {
-                            setCardExpiry(v);
-                          }
-                        }}
-                        className="w-full bg-primary/30 border border-premium-border/60 rounded-lg px-4 py-3 placeholder:text-text-muted/30 text-xs focus:border-accent text-text outline-none font-mono text-center"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[9px] text-text-muted font-bold font-mono uppercase block">CVV</label>
-                      <input 
-                        type="password" 
-                        required
-                        maxLength={3}
-                        placeholder="***"
-                        value={cardCvv}
-                        onChange={(e) => setCardCvv(e.target.value.replace(/[^0-9]/g, ''))}
-                        className="w-full bg-primary/30 border border-premium-border/60 rounded-lg px-4 py-3 placeholder:text-text-muted/30 text-xs focus:border-accent text-text outline-none font-mono text-center"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="pt-2">
+                {/* 2. Select Payment Protocol */}
+                <div className="space-y-2">
+                  <div className="text-[9px] text-text-muted/50 font-black uppercase tracking-wider font-mono">2. Select Payment Protocol</div>
+                  <div className="grid grid-cols-2 gap-3">
                     <button
-                      type="submit"
+                      type="button"
+                      onClick={() => setPaymentMethod('razorpay')}
+                      className={`p-3 rounded-xl border flex flex-col items-center justify-center transition-all ${
+                        paymentMethod === 'razorpay'
+                          ? 'bg-amber-500/10 border-accent text-accent shadow-md shadow-accent/5'
+                          : 'bg-primary/20 border-premium-border/40 text-text-muted hover:border-premium-border'
+                      }`}
+                    >
+                      <Shield className="w-5 h-5 mb-1 text-accent" />
+                      <span className="text-[10px] font-black uppercase tracking-wider font-mono">Razorpay Gateway</span>
+                      <span className="text-[8px] opacity-60 font-mono">Real-time Secure Payment</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod('simulated')}
+                      className={`p-3 rounded-xl border flex flex-col items-center justify-center transition-all ${
+                        paymentMethod === 'simulated'
+                          ? 'bg-amber-500/10 border-accent text-accent shadow-md shadow-accent/5'
+                          : 'bg-primary/20 border-premium-border/40 text-text-muted hover:border-premium-border'
+                      }`}
+                    >
+                      <CreditCard className="w-5 h-5 mb-1 text-accent" />
+                      <span className="text-[10px] font-black uppercase tracking-wider font-mono">Simulated Card</span>
+                      <span className="text-[8px] opacity-60 font-mono">Sandbox Demo Environment</span>
+                    </button>
+                  </div>
+                </div>
+
+                {paymentMethod === 'razorpay' ? (
+                  <div className="space-y-4 pt-1">
+                    <div className="p-4 border border-premium-border/40 bg-accent/5 rounded-2xl space-y-3 relative overflow-hidden">
+                      <div className="absolute inset-0 bg-premium-grid opacity-5 pointer-events-none" />
+                      <div className="flex items-start space-x-3 relative z-10">
+                        <Lock className="w-4 h-4 text-accent mt-0.5 shrink-0" />
+                        <div className="space-y-0.5">
+                          <span className="text-[10px] font-black font-mono text-text uppercase block tracking-wider">RAZORPAY SECURE SYSTEM</span>
+                          <p className="text-[10px] text-text-muted/70 italic leading-relaxed">
+                            Your pass will activate instantly. We securely support credit cards, debit cards, UPI payments, and major Indian banking portals in an encrypted main-net layer.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleRazorpaySubscription}
                       disabled={isProcessingPayment}
                       className="w-full py-4 bg-accent text-primary text-[10px] font-black uppercase tracking-widest rounded-xl hover:brightness-110 active:scale-95 transition-all shadow-xl shadow-accent/10 flex items-center justify-center font-mono italic"
                     >
                       {isProcessingPayment ? (
                         <>
                           <Loader2 className="w-3.5 h-3.5 mr-2 animate-spin text-primary" />
-                          <span>SECURELY SYNCING CREDENTIALS...</span>
+                          <span>INITIALIZING RAZORPAY TERMINAL...</span>
                         </>
                       ) : (
                         <>
                           <Shield className="w-3.5 h-3.5 mr-1.5" />
-                          <span>SUBMIT SECURE BILLING GATEWAY</span>
+                          <span>PAY ₹{selectedPlan === 'monthly' ? pricingPlans.monthlyPrice : selectedPlan === 'quarterly' ? pricingPlans.quarterlyPrice : pricingPlans.yearlyPrice} WITH RAZORPAY SECURE</span>
                         </>
                       )}
                     </button>
                     <div className="text-[8px] text-text-muted/40 font-mono text-center uppercase tracking-wider mt-2">
-                      SSL encrypted connection • Simulated sandboxed environment
+                      RAZORPAY GATEWAY PROTOCOL • OFFICIAL ENCRYPTED API DOCKET
                     </div>
                   </div>
-                </form>
+                ) : (
+                  <form 
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setBillingError(null);
+                      setIsProcessingPayment(true);
+                      
+                      // Simulate processing gateway response latency
+                      setTimeout(async () => {
+                        try {
+                          const expiresAt = new Date();
+                          if (selectedPlan === 'monthly') expiresAt.setMonth(expiresAt.getMonth() + 1);
+                          else if (selectedPlan === 'quarterly') expiresAt.setMonth(expiresAt.getMonth() + 3);
+                          else expiresAt.setFullYear(expiresAt.getFullYear() + 1);
+
+                          // Save directly to Firestore user document
+                          await setDoc(doc(db, 'users', user.uid), {
+                            subscriptionStatus: 'active',
+                            subscriptionPlan: selectedPlan,
+                            subscriptionExpiresAt: expiresAt.toISOString()
+                          }, { merge: true });
+
+                          setPaymentSuccess(true);
+                          setIsProcessingPayment(false);
+
+                          // Soft audio chirp
+                          try {
+                            const context = new (window.AudioContext || (window as any).webkitAudioContext)();
+                            const osc = context.createOscillator();
+                            const gain = context.createGain();
+                            osc.connect(gain);
+                            gain.connect(context.destination);
+                            osc.type = 'sine';
+                            osc.frequency.setValueAtTime(880, context.currentTime);
+                            gain.gain.setValueAtTime(0.04, context.currentTime);
+                            osc.start();
+                            osc.stop(context.currentTime + 0.15);
+                          } catch (e) {}
+                        } catch (err) {
+                          console.error(err);
+                          setBillingError("Sync error. Please try again.");
+                          setIsProcessingPayment(false);
+                        }
+                      }, 1800);
+                    }} 
+                    className="space-y-4"
+                  >
+                    <div className="text-[9px] text-text-muted/50 font-black uppercase tracking-wider font-mono">3. Enter Checkout Parameters (Simulated)</div>
+                    
+                    <div className="space-y-1">
+                      <label className="text-[9px] text-text-muted font-bold font-mono uppercase block">Cardholder Name</label>
+                      <input 
+                        type="text" 
+                        required
+                        placeholder="Jane Doe"
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        className="w-full bg-primary/30 border border-premium-border/60 rounded-lg px-4 py-3 placeholder:text-text-muted/30 text-xs focus:border-accent text-text outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[9px] text-text-muted font-bold font-mono uppercase block">Card Number</label>
+                      <div className="relative">
+                        <input 
+                          type="text" 
+                          required
+                          maxLength={19}
+                          placeholder="4111 2222 3333 4444"
+                          value={cardNumber}
+                          onChange={(e) => {
+                            let v = e.target.value.replace(/\s+/g, '').replace(/[^0-9]/gi, '');
+                            let matches = v.match(/\d{4,16}/g);
+                            let match = matches && matches[0] || '';
+                            let parts = [];
+                            for (let i=0, len=match.length; i<len; i+=4) {
+                              parts.push(match.substring(i, i+4));
+                            }
+                            if (parts.length > 0) {
+                              setCardNumber(parts.join(' '));
+                            } else {
+                              setCardNumber(v);
+                            }
+                          }}
+                          className="w-full bg-primary/30 border border-premium-border/60 rounded-lg pl-10 pr-4 py-3 placeholder:text-text-muted/30 text-xs focus:border-accent text-text outline-none font-mono"
+                        />
+                        <CreditCard className="w-4 h-4 text-text-muted/50 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="space-y-1">
+                        <label className="text-[9px] text-text-muted font-bold font-mono uppercase block">Expiration</label>
+                        <input 
+                          type="text" 
+                          required
+                          maxLength={5}
+                          placeholder="MM/YY"
+                          value={cardExpiry}
+                          onChange={(e) => {
+                            let v = e.target.value.replace(/[^0-9]/g, '');
+                            if (v.length >= 2) {
+                              setCardExpiry(v.substring(0, 2) + '/' + v.substring(2, 4));
+                            } else {
+                              setCardExpiry(v);
+                            }
+                          }}
+                          className="w-full bg-primary/30 border border-premium-border/60 rounded-lg px-4 py-3 placeholder:text-text-muted/30 text-xs focus:border-accent text-text outline-none font-mono text-center"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[9px] text-text-muted font-bold font-mono uppercase block">CVV</label>
+                        <input 
+                          type="password" 
+                          required
+                          maxLength={3}
+                          placeholder="***"
+                          value={cardCvv}
+                          onChange={(e) => setCardCvv(e.target.value.replace(/[^0-9]/g, ''))}
+                          className="w-full bg-primary/30 border border-premium-border/60 rounded-lg px-4 py-3 placeholder:text-text-muted/30 text-xs focus:border-accent text-text outline-none font-mono text-center"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="pt-2">
+                      <button
+                        type="submit"
+                        disabled={isProcessingPayment}
+                        className="w-full py-4 bg-accent text-primary text-[10px] font-black uppercase tracking-widest rounded-xl hover:brightness-110 active:scale-95 transition-all shadow-xl shadow-accent/10 flex items-center justify-center font-mono italic"
+                      >
+                        {isProcessingPayment ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 mr-2 animate-spin text-primary" />
+                            <span>SECURELY SYNCING CREDENTIALS...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Shield className="w-3.5 h-3.5 mr-1.5" />
+                            <span>SUBMIT SECURE BILLING GATEWAY</span>
+                          </>
+                        )}
+                      </button>
+                      <div className="text-[8px] text-text-muted/40 font-mono text-center uppercase tracking-wider mt-2">
+                        SSL encrypted connection • Simulated sandboxed environment
+                      </div>
+                    </div>
+                  </form>
+                )}
               </div>
             )}
           </div>

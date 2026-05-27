@@ -85,7 +85,7 @@ export default function MyCourses() {
           <div className="text-center py-20">
             <h3 className="text-2xl font-display font-black text-text mb-4 italic">Authorization Required</h3>
             <p className="text-gray-400 mb-8">Please sign in to view your enrolled tracks.</p>
-            <Link to="/admin" className="px-8 py-4 bg-accent text-primary rounded-full font-black uppercase text-xs tracking-widest hover:bg-text transition-all">
+            <Link to="/admin" className="px-8 py-4 bg-accent text-primary rounded-full font-black uppercase text-xs tracking-widest hover:brightness-110 hover:scale-[1.02] transition-all">
               Redirect to Terminal
             </Link>
           </div>

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, createContext, useContext, ReactNode } from 'react';
 import { storage } from '../lib/storage';
 import { STORAGE_KEYS } from '../constants';
 
@@ -27,7 +27,14 @@ const INITIAL_DATA: MarketItem[] = [
   { pair: "US30", price: "39,540", change: "+0.00%", up: true }
 ];
 
-export function useMarketData() {
+interface MarketDataContextType {
+  marketData: MarketItem[];
+  apiStatus: MarketStatus;
+}
+
+const MarketDataContext = createContext<MarketDataContextType | null>(null);
+
+export function MarketDataProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<MarketItem[]>(INITIAL_DATA);
   const [status, setStatus] = useState<MarketStatus>({
     crypto: 'connecting',
@@ -137,13 +144,19 @@ export function useMarketData() {
       try {
         const forexRes = await fetch(`/api/fcs/latest?symbol=EUR/USD,GBP/USD,USD/JPY,XAU/USD&access_key=${keyToUse || ''}&type=forex`);
         if (forexRes.ok) {
-          const resJson = await forexRes.json();
-          if (resJson.status && resJson.response) {
-            updateFcsItems(resJson.response);
-            gotForex = true;
+          const contentType = forexRes.headers.get('content-type');
+          if (contentType && contentType.includes('application/json')) {
+            const resJson = await forexRes.json();
+            if (resJson.status && resJson.response) {
+              updateFcsItems(resJson.response);
+              gotForex = true;
+            } else {
+              apiMessage = resJson.msg || resJson.message || 'Empty or error status from FCS Forex';
+              console.warn('FCS Forex response issue:', resJson);
+            }
           } else {
-            apiMessage = resJson.msg || resJson.message || 'Empty or error status from FCS Forex';
-            console.warn('FCS Forex response issue:', resJson);
+            apiMessage = 'CORS proxy returned non-JSON payload for Forex';
+            console.warn('FCS Forex response is not JSON:', await forexRes.text());
           }
         } else {
           apiMessage = `Proxy Forex HTTP error: ${forexRes.status}`;
@@ -157,13 +170,19 @@ export function useMarketData() {
       try {
         const indicesRes = await fetch(`/api/fcs/latest?symbol=US30,NAS100&access_key=${keyToUse || ''}&type=indices`);
         if (indicesRes.ok) {
-          const resJson = await indicesRes.json();
-          if (resJson.status && resJson.response) {
-            updateFcsItems(resJson.response);
-            gotIndices = true;
+          const contentType = indicesRes.headers.get('content-type');
+          if (contentType && contentType.includes('application/json')) {
+            const resJson = await indicesRes.json();
+            if (resJson.status && resJson.response) {
+              updateFcsItems(resJson.response);
+              gotIndices = true;
+            } else {
+              if (!apiMessage) apiMessage = resJson.msg || resJson.message || 'Error status from FCS Indices';
+              console.warn('FCS Indices response issue:', resJson);
+            }
           } else {
-            if (!apiMessage) apiMessage = resJson.msg || resJson.message || 'Error status from FCS Indices';
-            console.warn('FCS Indices response issue:', resJson);
+            if (!apiMessage) apiMessage = 'CORS proxy returned non-JSON payload for Indices';
+            console.warn('FCS Indices response is not JSON:', await indicesRes.text());
           }
         } else {
           if (!apiMessage) apiMessage = `Proxy Indices HTTP error: ${indicesRes.status}`;
@@ -300,5 +319,22 @@ export function useMarketData() {
     };
   }, []);
 
-  return { marketData: data, apiStatus: status };
+  return React.createElement(
+    MarketDataContext.Provider,
+    { value: { marketData: data, apiStatus: status } },
+    children
+  );
 }
+
+export function useMarketData() {
+  const context = useContext(MarketDataContext);
+  if (!context) {
+    // Gracefully fallback to standard local initialization behavior if used outside Provider (e.g., storybook, tests)
+    return { 
+      marketData: INITIAL_DATA, 
+      apiStatus: { crypto: 'connecting', fiat: 'idle' } as MarketStatus 
+    };
+  }
+  return context;
+}
+

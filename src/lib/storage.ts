@@ -12,7 +12,7 @@ import {
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, auth, storage as firebaseStorage, handleFirestoreError, OperationType } from './firebase';
-import { STORAGE_KEYS, SEED_TESTIMONIALS, SEED_LANDING_SECTIONS, SEED_ADS, SEED_ABOUT_SECTIONS, SEED_JOB_OPENINGS, SEED_COURSES } from '../constants';
+import { STORAGE_KEYS, SEED_TESTIMONIALS, SEED_LANDING_SECTIONS, SEED_ADS, SEED_ABOUT_SECTIONS, SEED_JOB_OPENINGS, SEED_COURSES, SEED_BROKER_REFERRALS } from '../constants';
 import { Lesson } from '../types';
 
 const KEY_MAP: Record<string, string> = {};
@@ -31,18 +31,116 @@ try {
   console.warn('Persistence already enabled or failed');
 }
 
+export const compressImage = async (
+  file: File,
+  maxWidth = 1000,
+  maxHeight = 1000,
+  quality = 0.7
+): Promise<File> => {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || !window.HTMLCanvasElement || !file.type.startsWith('image/')) {
+      resolve(file);
+      return;
+    }
+
+    const img = new Image();
+    img.src = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(img.src);
+
+      let width = img.width;
+      let height = img.height;
+
+      // Calculate new dimensions
+      if (width > height) {
+        if (width > maxWidth) {
+          height = Math.round((height * maxWidth) / width);
+          width = maxWidth;
+        }
+      } else {
+        if (height > maxHeight) {
+          width = Math.round((width * maxHeight) / height);
+          height = maxHeight;
+        }
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(file);
+        return;
+      }
+
+      // Fill canvas with white background in case source image contains alpha transparency,
+      // which becomes black when converted to JPEG format.
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            resolve(file);
+            return;
+          }
+          const compressedFile = new File([blob], file.name, {
+            type: 'image/jpeg',
+            lastModified: Date.now(),
+          });
+          resolve(compressedFile);
+        },
+        'image/jpeg',
+        quality
+      );
+    };
+    img.onerror = () => {
+      resolve(file); // Fallback to original
+    };
+  });
+};
+
 export const storage = {
   uploadFile: async (file: File, path: string): Promise<string> => {
+    let finalFile = file;
+    if (file.type.startsWith('image/')) {
+      try {
+        finalFile = await compressImage(file);
+        console.log(`Image compressed from ${file.size} to ${finalFile.size} bytes`);
+      } catch (err) {
+        console.warn('Image compression failed, using original file:', err);
+      }
+    }
+
+    const convertToBase64 = (): Promise<string> => {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = (err) => reject(err);
+        reader.readAsDataURL(finalFile);
+      });
+    };
+
     if (!firebaseStorage) {
-      throw new Error("Cloud Storage is not initialized. Please verify your Firebase project has Storage enabled.");
+      console.warn("Cloud Storage is not initialized. Falling back gracefully to Base64 Data URL.");
+      return convertToBase64();
     }
     try {
       const storageRef = ref(firebaseStorage, path);
-      const snapshot = await uploadBytes(storageRef, file);
+      const snapshot = await uploadBytes(storageRef, finalFile);
       const downloadURL = await getDownloadURL(snapshot.ref);
       return downloadURL;
-    } catch (error) {
-      console.error('File Upload Error:', error);
+    } catch (error: any) {
+      console.warn('File Upload to Firebase Storage failed, falling back to Base64:', error);
+      const isStorageUnauthorized = error?.code === 'storage/unauthorized' || 
+                                    error?.message?.includes('storage/unauthorized') || 
+                                    error?.message?.includes('permission') || 
+                                    String(error).includes('unauthorized');
+      if (isStorageUnauthorized || error) {
+        return convertToBase64();
+      }
       throw error;
     }
   },
@@ -305,6 +403,11 @@ export const storage = {
                 for (const c of SEED_COURSES) await storage.saveItem(STORAGE_KEYS.COURSES, c.id, c);
               }
 
+              const brokers = await storage.get(STORAGE_KEYS.BROKER_REFERRALS);
+              if (brokers.length === 0) {
+                for (const b of SEED_BROKER_REFERRALS) await storage.saveItem(STORAGE_KEYS.BROKER_REFERRALS, b.id, b);
+              }
+
               // For initial seed, dispatch a custom event or let components query naturally
               if (typeof window !== 'undefined') {
                 window.dispatchEvent(new CustomEvent('db-seeded'));
@@ -345,6 +448,11 @@ export const storage = {
           for (const t of SEED_TESTIMONIALS) await storage.saveItem(STORAGE_KEYS.TESTIMONIALS, t.id, t);
           for (const a of SEED_ADS) await storage.saveItem(STORAGE_KEYS.ADS, a.id, a);
           for (const c of SEED_COURSES) await storage.saveItem(STORAGE_KEYS.COURSES, c.id, c);
+          
+          const existingBrokers = await storage.get(STORAGE_KEYS.BROKER_REFERRALS);
+          if (existingBrokers.length === 0) {
+            for (const b of SEED_BROKER_REFERRALS) await storage.saveItem(STORAGE_KEYS.BROKER_REFERRALS, b.id, b);
+          }
           
           // Seed settings if missing
           const live = await storage.getSettings(STORAGE_KEYS.LIVE_SESSION);

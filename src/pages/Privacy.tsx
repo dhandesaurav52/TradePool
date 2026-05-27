@@ -91,7 +91,7 @@ export default function Privacy() {
                 <Mail className="w-8 h-8 text-text-muted group-hover:text-accent transition-colors" />
              </div>
              <h4 className="text-2xl font-display font-black text-text uppercase mb-4 italic tracking-tight">Privacy Inquiries?</h4>
-             <p className="text-text-muted text-lg font-body italic">Connect with the Data Intelligence Officer at <br/><span className="text-accent font-black tracking-[0.1em] not-italic">privacy@tradepoolacademy.com</span></p>
+             <p className="text-text-muted text-lg font-body italic">Connect with the Data Intelligence Officer at <br/><span className="text-accent font-black tracking-[0.1em] not-italic">infotradepool@gmail.com</span></p>
           </section>
 
         </div>

@@ -102,7 +102,7 @@ export default function Terms() {
            <h3 className="text-4xl font-display font-black text-text uppercase italic mb-8 tracking-tighter leading-none">OPERATIONAL <br/><span className="text-accent underline underline-offset-8 decoration-accent/20">QUERIES?</span></h3>
            <p className="text-text-muted text-xl font-body italic mb-12 max-w-2xl mx-auto">If you have technical questions regarding our legal framework, please connect with our governance desk.</p>
            <div className="flex justify-center">
-              <a href="mailto:legal@tradepoolacademy.com" className="px-14 py-6 bg-accent text-primary rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:bg-text hover:text-primary hover:scale-105 transition-all shadow-[0_0_30px_rgba(34,197,94,0.2)]">
+              <a href="mailto:infotradepool@gmail.com" className="px-14 py-6 bg-accent text-primary rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:brightness-110 hover:scale-105 transition-all shadow-[0_0_30px_rgba(34,197,94,0.2)]">
                 Connect With Legal
               </a>
            </div>

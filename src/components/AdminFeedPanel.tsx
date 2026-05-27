@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import { 
   Plus, 
   Trash2, 
@@ -23,13 +24,17 @@ import {
   Copy,
   Volume2,
   VolumeX,
+  Layers,
   Keyboard,
   Sparkles,
   RefreshCw,
   CheckCircle2,
   XCircle,
   HelpCircle,
-  BarChart2
+  BarChart2,
+  Star,
+  Undo2,
+  Bookmark
 } from 'lucide-react';
 import { db, storage } from '../lib/firebase';
 import { 
@@ -46,8 +51,9 @@ import {
 import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
 import { BroadcastMessage, SignalData } from '../types';
 import { useAuth } from '../lib/AuthContext';
-import { storage as appStorage } from '../lib/storage';
+import { storage as appStorage, compressImage } from '../lib/storage';
 import { STORAGE_KEYS } from '../constants';
+import { useMarketData } from '../hooks/useMarketData';
 
 // TradingView Widget for Symbol Mapping
 function TradingViewWidget({ symbol }: { symbol: string }) {
@@ -113,35 +119,449 @@ const PAIR_CONFIGS: Record<string, PairConfig> = {
   'US30':    { pair: 'US30', defaultPrice: 39540, decimals: 0, tpPips: 250, slPips: 120, pipValue: 1.0 }
 };
 
-// Tactical templates
-const TEMPLATES = [
-  {
-    name: "🚀 Bull Breakout",
-    title: "Key Level Bullish Breakout",
-    message: "Momentum breakout confirmed with high volume. Asset has sliced through native resistance pool, showing solid liquidity absorption.",
-    risk: "Medium",
-    note: "Enter immediately on candle close setup"
-  },
-  {
-    name: "📉 Retest Short",
-    title: "Orderblock Retest Distribution",
-    message: "Retesting the premium orderblock distribution range. Bearish sweep completed, targeting structural lows.",
-    risk: "High",
-    note: "Hold margin safe. Standard size recommended"
-  },
-  {
-    name: "⚡ Scalp Momentum",
-    title: "Fast Scalp Range Trade",
-    message: "Quick momentum sweep on the 5m range boundary. Fast execution expected.",
-    risk: "Low",
-    note: "Exit at first Target Zone immediately"
-  }
-];
+const getPairConfig = (p: string): PairConfig => {
+  return PAIR_CONFIGS[p] || { pair: p, defaultPrice: 1.0, decimals: 5, tpPips: 30, slPips: 15, pipValue: 0.0001 };
+};
+
+// Master Tactical Categories & Setups Map
+const CATEGORIZED_TEMPLATES = {
+  "SIGNAL TEMPLATES": [
+    {
+      name: "🎯 Bull Breakout",
+      title: "BULLISH BREAKOUT PROTOCOL",
+      message: "Strong momentum breakout confirmed on high relative volume. Asset has pierced through native resistance pool, showing solid liquidity absorption and institutional buying pressure.",
+      risk: "M" as const,
+      note: "Enter immediately on current H4 candle closure. Secure standard position size.",
+      hashtags: "#Breakout #BullishMomentum #TradePool",
+      action: "BUY" as const,
+      pair: "BTC/USD"
+    },
+    {
+      name: "📉 Bear Breakout",
+      title: "BEARISH BREAKDOWN PROTOCOL",
+      message: "Clean breakdown below critical support level under high sell volume pressure. Consolidation breakdown verified, targeting next major weekly liquidity pool.",
+      risk: "M" as const,
+      note: "Enter short on pullback to breakout zone. Keep dynamic trailing stop high.",
+      hashtags: "#Breakdown #BearishMarket #TradePool",
+      action: "SELL" as const,
+      pair: "BTC/USD"
+    },
+    {
+      name: "🚀 Momentum Expansion",
+      title: "MOMENTUM VOLATILITY EXPANSION",
+      message: "Volatility index expanding along with strong body candle confirmations. Moving average crossover validates early phase impulse push on H1 timeframes.",
+      risk: "H" as const,
+      note: "Enter momentum direction immediately. Set automatic trailing stop-loss.",
+      hashtags: "#Volatility #Momentum #TrendRide",
+      action: "BUY" as const,
+      pair: "XAU/USD"
+    },
+    {
+      name: "📈 Trend Continuation",
+      title: "HIGH-TIMEFRAME TREND CONTINUATION",
+      message: "Higher-timeframe structure remains firmly bullish. Internal minor contractions represent high-probability discount entry zone confluence with daily EMA.",
+      risk: "L" as const,
+      note: "Look for dynamic support re-tests before adding final target size.",
+      hashtags: "#TrendFollowing #InstitutionalFlow #Confluence",
+      action: "BUY" as const,
+      pair: "EUR/USD"
+    },
+    {
+      name: "🧹 Liquidity Sweep",
+      title: "MAJOR LIQUIDITY SWEEP SETUP",
+      message: "Clean stop run completed below major session lows. Price snatched liquidity pool and immediately printed a massive exhaustion pinbar, shifting internal structure range.",
+      risk: "H" as const,
+      note: "Institutional manipulation trap captured. Seek fast long target.",
+      hashtags: "#LiquiditySweep #StopLossHunt #Reversal",
+      action: "BUY" as const,
+      pair: "XAU/USD"
+    },
+    {
+      name: "🏹 Stop Hunt",
+      title: "STOP HUNT REJECTION BLOCK",
+      message: "Price aggressively spiked above last week's highs to wipe out short stops before showing sharp rejection. Supply zone shows heavy limit orders filled.",
+      risk: "M" as const,
+      note: "Enter short on retest. Set invalidation strictly above the spike highs.",
+      hashtags: "#StopHunt #InstitutionalReversed #MarketTraps",
+      action: "SELL" as const,
+      pair: "EUR/USD"
+    },
+    {
+      name: "🔁 Range Reversal",
+      title: "STRUCTURAL RANGE BOUNDARY REVERSAL",
+      message: "Asset reached the well-defined range-extreme low boundaries. Strong divergence on oscillators with decelerating sell-side momentum.",
+      risk: "L" as const,
+      note: "Targeting range mid-point as TP1 and opposite range extreme as TP2.",
+      hashtags: "#RangeTrading #MeanReversion #Oscillators",
+      action: "BUY" as const,
+      pair: "GBP/USD"
+    },
+    {
+      name: "💥 Fakeout Recovery",
+      title: "DEVIATION & FAKEOUT RECOVERY PROTOCOL",
+      message: "Confirmed deviation outside structural range extreme with rapid return inside values. Shows sellers lacked conviction to drive lower, creating short-squeeze.",
+      risk: "M" as const,
+      note: "Target opposite boundary with elevated probability. Standard risk allocation.",
+      hashtags: "#Deviation #ShortSqueeze #Fakeout",
+      action: "BUY" as const,
+      pair: "BTC/USD"
+    },
+    {
+      name: "📊 High Volume Breakout",
+      title: "HIGH-VOLUME LIQUIDITY BREAKOUT",
+      message: "Extreme relative volume breakout through major psychological resistance block. Institutional buying footprints verified on depth of market (DOM) logs.",
+      risk: "M" as const,
+      note: "Execute on initial lower timeframe pullback limits with absolute discipline.",
+      hashtags: "#VolumeSpread #InstitutionalBuying #OrderFlow",
+      action: "BUY" as const,
+      pair: "NAS100"
+    },
+    {
+      name: "🏛️ Institutional Buy Zone",
+      title: "INSTITUTIONAL DEMAND ZONE ACCUMULATION",
+      message: "Prices have entered the major high-volume node and historical demand zone. Commercial and large corporate buy orders are being absorbed rapidly.",
+      risk: "L" as const,
+      note: "High accuracy zone. Accumulate positions inside block boundaries securely.",
+      hashtags: "#SmartMoney #BuyZone #LiquidationBlock",
+      action: "BUY" as const,
+      pair: "USD/JPY"
+    }
+  ],
+  "SMART MONEY CONCEPTS": [
+    {
+      name: "🧱 Order Block",
+      title: "SMC INSTITUTIONAL ORDERBLOCK MITIGATION",
+      message: "Price is retracing into the unmitigated H4 bullish orderblock. Major market makers accumulated buys in this zone prior to the momentum surge.",
+      risk: "L" as const,
+      note: "Set stop loss strictly below the base of the unmitigated orderblock.",
+      hashtags: "#OrderBlock #SMC #SmartMoneyConcepts",
+      action: "BUY" as const,
+      pair: "EUR/USD"
+    },
+    {
+      name: "🔄 BOS (Break of Structure)",
+      title: "SMC BREAK OF STRUCTURE (BOS) CONFIRMATION",
+      message: "Higher timeframe break of structure confirmed with an elegant candle close above swing highs. Market structure is officially bullish aligned.",
+      risk: "L" as const,
+      note: "Patience for discount block pullback before initiating execution.",
+      hashtags: "#BOS #BreakOfStructure #TrendStructure",
+      action: "BUY" as const,
+      pair: "GBP/USD"
+    },
+    {
+      name: "🔀 CHOCH (Change of Character)",
+      title: "SMC CHANGE OF CHARACTER (CHOCH) DETECTED",
+      message: "First structural shift detected! Aggressive buyer expansion took out the previous swing high, indicating early phase trend change from supply to demand control.",
+      risk: "M" as const,
+      note: "First structural sign of absolute trend shift. Risk is medium-low.",
+      hashtags: "#CHOCH #TrendShift #SMC",
+      action: "BUY" as const,
+      pair: "BTC/USD"
+    },
+    {
+      name: "🕳️ Imbalance Fill",
+      title: "SMC FAIR VALUE GAP (FVG) BALANCE FILL",
+      message: "Price has surged to fill the inefficient price imbalance / Fair Value Gap. Rebalancing completed, expecting immediate reversal continuation.",
+      risk: "M" as const,
+      note: "Watch for immediate lower timeframe structural shifts inside the gap block.",
+      hashtags: "#FVG #ImbalanceFill #SMC",
+      action: "SELL" as const,
+      pair: "EUR/USD"
+    },
+    {
+      name: "🛡️ Mitigation Zone",
+      title: "SMC BREAKER & MITIGATION RETEST",
+      message: "Price retesting failed mitigation block line. Support flipped to resistance on structural breach, now serving as prime smart money redirection point.",
+      risk: "L" as const,
+      note: "Low risk setup. Standard R:R remains highly superior. Invalidation tight.",
+      hashtags: "#MitigationBlock #BreakerSMC #SmartMoney",
+      action: "SELL" as const,
+      pair: "XAU/USD"
+    },
+    {
+      name: "🎣 Liquidity Grab",
+      title: "SMC LIQUIDITY HUNT & SWEEP MATRIX",
+      message: "Session sweep engineered. Large-scale retail stop-loss pool swept to fill institutional long sizes before subsequent momentum surge.",
+      risk: "H" as const,
+      note: "Perfect entry trigger for elite sharpshooter execution profiles.",
+      hashtags: "#LiquidityGrab #SweepMatrix #SMC",
+      action: "BUY" as const,
+      pair: "GBP/USD"
+    },
+    {
+      name: "🪐 Premium Discount Zone",
+      title: "SMC PREMIUM VS DISCOUNT EQUILIBRIUM",
+      message: "Price has corrected deeply into extreme discount territory (below 50% equilibrium level on macro swing). Historically cheap levels to accumulate.",
+      risk: "L" as const,
+      note: "Prime zone for longer-term high timeframe position holds. Minimum leverage.",
+      hashtags: "#PremiumDiscount #CheapBuys #SMC",
+      action: "BUY" as const,
+      pair: "XAU/USD"
+    }
+  ],
+  "SCALPING SETUPS": [
+    {
+      name: "🇬🇧 London Sweep",
+      title: "LONDON SESSION LIQUIDITY SWEEP SCALP",
+      message: "London session open drove prices above Asia range extreme to hunt early breakout traders. Reversal printed as high volume limits absorbed highs.",
+      risk: "H" as const,
+      note: "Fast 15M target. Secure gains before New York session volume injects.",
+      hashtags: "#LondonOpen #ScalpTrading #ForexScalp",
+      action: "SELL" as const,
+      pair: "EUR/USD"
+    },
+    {
+      name: "🇺🇸 NY Open Scalp",
+      title: "NEW YORK VOLATILITY OPEN SCALP",
+      message: "NY volume injects high volatility. Price spiked to test session pivot points and printed a strong bullish impulse rejection.",
+      risk: "H" as const,
+      note: "Extremely volatile scalp setup. Ensure prompt trailing stop implementation.",
+      hashtags: "#NYOpen #US30 #NasdaqScalp",
+      action: "BUY" as const,
+      pair: "US30"
+    },
+    {
+      name: "⏱️ Session Reversal",
+      title: "INTRA-SESSION OVEREXTENSION MEAN REVERSION",
+      message: "Extreme statistical overextension on the 15M Bollinger extremes paired with VWAP deviation. Mean-reversion scalp is high probability.",
+      risk: "M" as const,
+      note: "Expected bounce back to session VWAP equilibrium line. Secure profit early.",
+      hashtags: "#VWAP #SessionReversal #MeanReversion",
+      action: "SELL" as const,
+      pair: "BTC/USD"
+    },
+    {
+      name: "⚡ 5M Quick Entry",
+      title: "5-MINUTE MICRO-TREND PULSE ENTRY",
+      message: "Micro break of pullback flags on 5M timeframe. Perfect alignment with 1H global trend, high volume delta confirms buying rush.",
+      risk: "H" as const,
+      note: "Ultra speed scalp targets! Hold for short duration only. Fast hands.",
+      hashtags: "#MicroScalping #5MEntry #FastInAndOut",
+      action: "BUY" as const,
+      pair: "EUR/USD"
+    },
+    {
+      name: "🏃‍♂️ Momentum Scalp",
+      title: "MOMENTUM SCALP ENGINE SCALPING PLAY",
+      message: "Strong momentum spike on the index chart following positive economic data releases. Order book depth is heavily stacked in breakout direction.",
+      risk: "H" as const,
+      note: "Quick execution, target immediate high liquidity test zone. Move stop to BF.",
+      hashtags: "#MomentumScalp #SpeedTrade #Scalping",
+      action: "BUY" as const,
+      pair: "NAS100"
+    },
+    {
+      name: "⚜️ Gold Sniper",
+      title: "XAU/USD GOLD SNIPER LIQUIDATION RUN",
+      message: "Gold (XAU/USD) swept local session lows and is rebounding aggressively. Session volume confirms long defense block support is live.",
+      risk: "H" as const,
+      note: "Precision Gold entry. Keep stop loss placed tight to prevent gold volatility damage.",
+      hashtags: "#GoldSniper #XAUUSD #Sniping",
+      action: "BUY" as const,
+      pair: "XAU/USD"
+    },
+    {
+      name: "🪙 BTC Volatility Trade",
+      title: "BTC CRYPTO SNIPER VOLATILITY FLUSH",
+      message: "Bitcoin is testing range extreme low under massive bullish wick recovery. Derivs funding rates indicate short exhaustion, prepping squeeze.",
+      risk: "M" as const,
+      note: "Leverage caution. Keep stop loss placed below intermediate consolidation low.",
+      hashtags: "#BTC #CryptoSniper #BitcoinVolatility",
+      action: "BUY" as const,
+      pair: "BTC/USD"
+    }
+  ],
+  "EDUCATIONAL POSTS": [
+    {
+      name: "📚 Market Lesson",
+      title: "EDUCATION: MASTERING STRUCTURAL REVERSALS",
+      message: "Educational Protocol: Master the anatomy of a genuine structural reversal. Do not mix simple correction retraces with structure changes. Watch for: 1. Higher-timeframe liquidity sweeps, 2. Lower-timeframe CHOCH, 3. Unmitigated FVG/OB alignment.",
+      risk: "L" as const,
+      note: "True discipline is waiting for the perfect layout to reveal itself before executing.",
+      hashtags: "#TradingEducation #LearnToTrade #RiskManagement"
+    },
+    {
+      name: "🧠 Psychology Tip",
+      title: "PSYCHOLOGY NOTE: OVERCOMING REVENGE TRADING",
+      message: "Trading Psychology Note: Your trading dashboard is a mirror of your self-control. Over-trading is a direct consequence of fear of missing out (FOMO) and revenge eagerness. If you take a loss, close the app for at least 1 hour. Re-align.",
+      risk: "L" as const,
+      note: "Protect your mental capital over everything else. The market remains open forever.",
+      hashtags: "#TradingPsychology #Mindset #Discipline"
+    },
+    {
+      name: "📊 Weekly Recap",
+      title: "WEEKLY PERFORMANCE RECAP SUMMARY",
+      message: "TradePool Weekly Summary: Another stellar week of accurate institutional signals delivered. We locked in substantial pips and executed flawlessly across major currency pairs, indices, and crypto assets. Consistently beating the averages.",
+      risk: "L" as const,
+      note: "Total pips harvested: +450 pips. Win rate maintained above 85%. All targets hit.",
+      hashtags: "#PerformanceSummary #WeeklyRecap #TradingProfits"
+    },
+    {
+      name: "🔬 Trade Review",
+      title: "CASE STUDY: SNIPER SETUP DECONSTRUCTION",
+      message: "Trade Review Deconstruction: Let's break down our XAU/USD sniper trade. Entry was triggered based on structural session sweep followed by immediate unmitigated orderblock retest on the 15M timeframe. Clean target hit.",
+      risk: "L" as const,
+      note: "Detailed breakdown and technical diagram uploaded to member academy section.",
+      hashtags: "#TradeReview #CaseStudy #TechnicalAnalysis"
+    },
+    {
+      name: "🛡️ Risk Management Note",
+      title: "RISK CONTROL: GOLDEN CAPITAL PRESERVATION",
+      message: "High-End Risk Warning: Never risk more than 1-2% of your capital on any single setup. A professional trader is not defined by their wins, but by how cleanly and professionally they cut their losses. Let the math do the heavy lifting.",
+      risk: "L" as const,
+      note: "Strict trade parameters. Position sizing calculator is available in your member panel.",
+      hashtags: "#RiskManagement #TradingRules #DrawdownControl"
+    },
+    {
+      name: "🧬 Strategy Breakdown",
+      title: "TRADEPOOL SYSTEM: CORE STRATEGIC FOOTPRINT",
+      message: "Strategic Protocol: We leverage a proprietary hybrid system combining Smart Money footprinting (SMC) with real-time volatility index alignment. This allows our traders to achieve elite sniper-grade risk-to-reward ratios.",
+      risk: "L" as const,
+      note: "Check educational directory to study full instructional guides inside workspace.",
+      hashtags: "#TradingStrategy #SMCForex #InstitutionalFlow"
+    }
+  ],
+  "ANNOUNCEMENTS": [
+    {
+      name: "🚨 High Impact News",
+      title: "URGENT: HIGH IMPACT MACRO NEWS ALERT",
+      message: "Macro Alert Protocol: Extremely volatile news events (e.g. CPI inflation, FOMC interest rate decision, or Non-Farm Payrolls) are release-imminent. High spreads and extreme price action expected soon.",
+      risk: "H" as const,
+      note: "Strict flat status recommended! Close all open scalp setups to guard balance.",
+      hashtags: "#CPI #MacroEvents #VolatilityAlert"
+    },
+    {
+      name: "📢 Important Update",
+      title: "SYSTEM UPDATE: OPTIMIZED FEED EXECUTION",
+      message: "Network Alert: System optimization and platform updates are complete. Our institutional signal division has updated data feeds for much lower latency execution alerts on core assets.",
+      risk: "L" as const,
+      note: "Ensure your in-app sound notifications are active to catch sniper entries.",
+      hashtags: "#ImportantUpdate #SystemNotification #TradePool"
+    },
+    {
+      name: "💎 Profit Showcase",
+      title: "SHOWCASE: MEMBERS TRADING PROFITS",
+      message: "Members Profit Showcase: Congratulations to all TradePool operators! Dozens of custom screenshots showing 5R, 8R, and double-digit percent account growth on today's Gold swing.",
+      risk: "L" as const,
+      note: "Harvesting capital consistently. Upload your screenshots to Discord community.",
+      hashtags: "#PerformanceLog #WinnerVibes #TradePoolVIP"
+    },
+    {
+      name: "🎁 New Feature",
+      title: "FEATURE LAUNCH: BROADCAST COMMAND CENTER",
+      message: "Feature Update: We've officially launched the Trading Broadcast Command Center! Elite traders can now compose, optimize, and broadcast setups everywhere featuring speed-templates and AI enhancements in real time.",
+      risk: "L" as const,
+      note: "Learn how to navigate systems using the tutorials in About page inside app.",
+      hashtags: "#FeatureRelease #CommandCenter #TradepoolApp"
+    }
+  ],
+  "VIP SIGNALS": [
+    {
+      name: "👑 VIP Entry",
+      title: "EXCLUSIVE VIP ELITE TARGET SETUP",
+      message: "Sovereign grade VIP signal setup. High confidence liquidity sweep on major session levels. Institutional support confirmed. This setup is restricted strictly to VIP desk operators.",
+      risk: "L" as const,
+      note: "Precision VIP entry protocol engaged. Maintain high discipline. Enter standard size.",
+      hashtags: "#VIPSignal #ExclusiveTrade #SmartMoneyOnly",
+      action: "BUY" as const,
+      pair: "BTC/USD"
+    },
+    {
+      name: "🔒 Members Setup",
+      title: "RESTRICTED MEMBERS ONLY PREMIUM MATRIX SETUP",
+      message: "Restricted setup in validation. Double top sweep with massive bearish structural crossover on H1 timeframe. Expecting substantial retail capitulation run.",
+      risk: "M" as const,
+      note: "Set your SL above standard premium zone extremes with high discipline.",
+      hashtags: "#MembersOnly #PremiumSetup #EliteTrading",
+      action: "SELL" as const,
+      pair: "XAU/USD"
+    },
+    {
+      name: "🎯 Sniper Trade",
+      title: "PRECISION VIP SHARPSHOOTER RETEST ENTRY",
+      message: "High-conviction sniper setup. Retesting the exact 5M demand block created by today's session initial impulse buying. Zero drawdown potential.",
+      risk: "L" as const,
+      note: "Aggressive entry, tight invalidation. R:R ratio exceeding 1:5. Max risk is controlled.",
+      hashtags: "#SniperTrade #ZeroDrawdown #BullishImpulse",
+      action: "BUY" as const,
+      pair: "EUR/USD"
+    },
+    {
+      name: "🏦 Institutional Setup",
+      title: "INSTITUTIONAL COMMERCIAL BLOCK TRADE ALERT",
+      message: "Heavy dynamic support line test paired with bullish divergence on major volume profiles. Large block orders identified floating in the bank orderbooks.",
+      risk: "L" as const,
+      note: "Strong buy. Expecting high momentum macro rally soon. Do not over-leverage.",
+      hashtags: "#InstitutionalTrade #BigMoney #VolumeBuying",
+      action: "BUY" as const,
+      pair: "BTC/USD"
+    },
+    {
+      name: "⚡ Early Alert",
+      title: "VIP EARLY WEDGE BREAKOUT SIGNAL ALERT",
+      message: "Early detection warning. Symmetrical wedge breaking out on high timeframe. We are taking positioning early before full confirmation to maximize pip profit range.",
+      risk: "H" as const,
+      note: "Early entry play. Risk slightly elevated but reward range is massive.",
+      hashtags: "#EarlyEntry #BreakoutPlay #MaximumPips",
+      action: "BUY" as const,
+      pair: "EUR/USD"
+    }
+  ],
+  "MARKET NEWS": [
+    {
+      name: "🌍 Global Wrap",
+      title: "GLOBAL FINANCIAL MARKETS WRAP-UP",
+      message: "Macro Wrap-Up: High-interest rate policies are adding dynamic friction across major indexes while the dollar index consolidates near critical resistance levels. Strong macro shifts are expected ahead.",
+      risk: "M" as const,
+      note: "Secure open forex exposures before US banking session close.",
+      hashtags: "#MarketWrap #MacroNews #MacroEconomics"
+    },
+    {
+      name: "🪙 Crypto Pulse",
+      title: "CRYPTO MARKET MOMENTUM PULSE INDEX",
+      message: "Crypto News: On-chain metric indicators highlight massive retail cooling along with aggressive sovereign institutional accumulators scooping key coin support ranges under $90k.",
+      risk: "H" as const,
+      note: "Maintain tight stops on altcoin exposures as volatility is peaking.",
+      hashtags: "#CryptoPulse #BitcoinNews #OnChain"
+    },
+    {
+      name: "🗺️ Session Outline",
+      title: "FOREX SESSION DAILY OUTLINES & ANCHORS",
+      message: "Session Alignment: High timeframe support blocks are verified across GBP/USD and EUR/USD, indicating early European buying pressure might build ahead of NY open desk clocks.",
+      risk: "L" as const,
+      note: "Identify core levels to frame targets accurately.",
+      hashtags: "#SessionOutline #ForexTrading #EuropeanSession"
+    },
+    {
+      name: "🦅 US Session Forecast",
+      title: "US SESSION TRADING DIRECTION OUTLOOK",
+      message: "US Session Outlook: Nasdaq index consolidates while treasury yields edge back to highs ahead of unemployment reports. Expecting volatile directional spikes on the opening bell range.",
+      risk: "H" as const,
+      note: "Flat alignment until opening 15-minute range has stabilized completely.",
+      hashtags: "#USSession #IndexTrading #MarketDirection"
+    }
+  ]
+};
+
+// Flat array constructed from CATEGORIZED_TEMPLATES to ensure compatibility across existing helper usages
+const TEMPLATES = Object.values(CATEGORIZED_TEMPLATES).flat();
 
 // Formatting Copy outputs
-function generateTelegramFormat(p: string, act: 'BUY' | 'SELL', ent: string, takeProfit: string, stopLoss: string, rs: string, note?: string) {
-  const emoji = act === 'BUY' ? '🔵 🟢 **BULLISH BUY SCANNER** 🟢 🔵' : '🔴 🚨 **BEARISH SELL SCANNER** 🚨 🔴';
-  return `⚡ **TRADEPOOL PLATINUM TERMINAL** ⚡\n\n${emoji}\n\n**ASSET PAIR:** #${p.replace('/', '')}\n**ACTION:** ${act === 'BUY' ? '🟢 BUY' : '🔴 SELL'}\n**ENTRY ZONE:** ${ent}\n\n🎯 **TARGET TAKE PROFIT:** ${takeProfit}\n🛑 **SECURITY STOP LOSS:** ${stopLoss}\n\n⚖️ **RISK RATIO:** ${rs}\nℹ️ **TACTICAL NOTE:** ${note || 'Manage your capital responsibly. 1-2% risk recommended.'}\n\n*Broadcasted from TradePool Intelligence System*`;
+function generateTelegramFormat(
+  p: string, 
+  act: 'BUY' | 'SELL', 
+  ent: string, 
+  takeProfit: string, 
+  stopLoss: string, 
+  ratio: string, 
+  riskLevel: string = 'Medium', 
+  note?: string
+) {
+  const riskLabel = riskLevel === 'L' || riskLevel.toLowerCase().startsWith('l') ? 'Low' : 
+                    riskLevel === 'H' || riskLevel.toLowerCase().startsWith('h') ? 'High' : 'Medium';
+  const signalIndicator = act === 'BUY' ? '🟢 *BUY SIGNAL*' : '🔴 *SELL SIGNAL*';
+  
+  return `${signalIndicator}\n\n*Asset:* \`${p}\`\n*Entry:* \`${ent}\`\n\n🛑 *Stop Loss:* \`${stopLoss}\`\n🎯 *Take Profit:* \`${takeProfit}\`\n\n⚖️ Risk: ${riskLabel}\n📈 Ratio: ${ratio}\n\n${note ? `📝 ${note}\n\n` : ''}_TradePool Intelligence_`;
 }
 
 function generateVipFormat(p: string, act: 'BUY' | 'SELL', ent: string, takeProfit: string, stopLoss: string, rs: string, conf?: string) {
@@ -165,15 +585,53 @@ export default function AdminFeedPanel() {
   const [message, setMessage] = useState('');
   const [pinned, setPinned] = useState(false);
 
+  // Extended Custom & Intelligent Template Persistent States
+  const [customTemplates, setCustomTemplates] = useState<any[]>(() => {
+    try {
+      const saved = localStorage.getItem('tradePool_custom_templates');
+      return saved ? JSON.parse(saved) : [];
+    } catch (e) {
+      return [];
+    }
+  });
+
+  const [favorites, setFavorites] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('tradePool_template_favorites');
+      return saved ? JSON.parse(saved) : [];
+    } catch (e) {
+      return [];
+    }
+  });
+
+  const [recentlyUsed, setRecentlyUsed] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('tradePool_recently_used_templates');
+      return saved ? JSON.parse(saved) : [];
+    } catch (e) {
+      return [];
+    }
+  });
+
+  const [templateSearchQuery, setTemplateSearchQuery] = useState('');
+  const [selectedTemplateCategory, setSelectedTemplateCategory] = useState<string>('ALL');
+  const [hashtags, setHashtags] = useState('');
+  
+  // AI assist states
+  const [isAiOptimizing, setIsAiOptimizing] = useState<string | null>(null); // tracks active AI action
+  const [previousMessage, setPreviousMessage] = useState<string | null>(null); // supports undos
+
   // Signal Specific Fields with Auto-Calculations
   const [pair, setPair] = useState('BTC/USD');
   const [action, setAction] = useState<'BUY' | 'SELL'>('BUY');
   const [entry, setEntry] = useState('');
   const [sl, setSl] = useState('');
   const [tp, setTp] = useState('');
-  const [risk, setRisk] = useState('Medium');
+  const [risk, setRisk] = useState<'L' | 'M' | 'H'>('M');
   const [signalNote, setSignalNote] = useState('');
   const [isPremium, setIsPremium] = useState(false);
+  const [isTrackingLive, setIsTrackingLive] = useState(true);
+  const [timeframe, setTimeframe] = useState<'daily' | 'weekly' | 'monthly'>('daily');
 
   // Image Specific Fields
   const [imageFile, setImageFile] = useState<File | null>(null);
@@ -183,14 +641,17 @@ export default function AdminFeedPanel() {
 
   // Real-time NLP parsing state
   const [roughText, setRoughText] = useState('');
-  const [isAiScanning, setIsAiScanning] = useState(false);
-  const [ocrError, setOcrError] = useState<string | null>(null);
 
-  // Local Listings Filtering & Search
+  // Local Listings Filtering & Search + Pagination
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState<string>('all');
   const [filterAsset, setFilterAsset] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<string>('all');
+  const [filterTimeframe, setFilterTimeframe] = useState<string>('all');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const itemsPerPage = 6;
+  const [viewDensity, setViewDensity] = useState<'cozy' | 'compact'>('cozy');
+  const [showPostsDrawer, setShowPostsDrawer] = useState(false);
 
   // Copy success indicator
   const [copyCodeKey, setCopyCodeKey] = useState<string | null>(null);
@@ -198,6 +659,8 @@ export default function AdminFeedPanel() {
 
   // Non-blocking interaction states
   const [formFeedback, setFormFeedback] = useState<{ text: string; type: 'success' | 'alert' | 'info' } | null>(null);
+  const [telegramConfig, setTelegramConfig] = useState<{ enabled: boolean; botToken: string; chatId: string } | null>(null);
+  const [sendToTelegram, setSendToTelegram] = useState(false);
 
   const triggerFeedback = (text: string, type: 'success' | 'alert' | 'info' = 'info') => {
     setFormFeedback({ text, type });
@@ -218,6 +681,27 @@ export default function AdminFeedPanel() {
     'NAS100': 18450,
     'US30': 39540
   });
+
+  // Synchronize dynamic global markets from useMarketData for highest precision real-time ticks
+  const { marketData } = useMarketData();
+
+  useEffect(() => {
+    if (!marketData || marketData.length === 0) return;
+    setLivePrices(prev => {
+      const nextPrices = { ...prev };
+      let updated = false;
+      marketData.forEach(item => {
+        const rawPrice = parseFloat(item.price.replace(/,/g, ''));
+        if (!isNaN(rawPrice) && rawPrice > 0) {
+          if (nextPrices[item.pair] !== rawPrice) {
+            nextPrices[item.pair] = rawPrice;
+            updated = true;
+          }
+        }
+      });
+      return updated ? nextPrices : prev;
+    });
+  }, [marketData]);
 
   const fcsApiKeyRef = useRef<string>('');
   const [isFetchingLivePrice, setIsFetchingLivePrice] = useState(false);
@@ -263,108 +747,28 @@ export default function AdminFeedPanel() {
     }
   };
 
-  // Sync Live Tick Tapes
+  // Sync Live Config and Telegram configurations on Mount
   useEffect(() => {
-    let fcsApiKey = '';
-    const fcsSucceededRef = { current: false };
-
-    const fetchPrices = async () => {
-      // 1. Fetch Binance Cryptos Always
-      try {
-        const btcRes = await fetch('https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT');
-        if (btcRes.ok) {
-          const data = await btcRes.json();
-          setLivePrices(prev => ({ ...prev, 'BTC/USD': parseFloat(data.price) }));
-        }
-      } catch (e) {}
-      try {
-        const ethRes = await fetch('https://api.binance.com/api/v3/ticker/price?symbol=ETHUSDT');
-        if (ethRes.ok) {
-          const data = await ethRes.json();
-          setLivePrices(prev => ({ ...prev, 'ETH/USD': parseFloat(data.price) }));
-        }
-      } catch (e) {}
-
-      // 2. Fetch Forex & Indices from FCS API if configured (via Server CORS Bypass Proxy)
-      try {
-        const forexRes = await fetch(`/api/fcs/latest?symbol=EUR/USD,GBP/USD,USD/JPY,XAU/USD&access_key=${fcsApiKey || ''}&type=forex`);
-        if (forexRes.ok) {
-          const resJson = await forexRes.json();
-          if (resJson.status && resJson.response) {
-            updateFcsPrices(resJson.response);
-            fcsSucceededRef.current = true;
-          }
-        }
-      } catch (e) {
-        console.warn('Admin Feed FCS Forex failed', e);
-      }
-
-      try {
-        const indicesRes = await fetch(`/api/fcs/latest?symbol=US30,NAS100&access_key=${fcsApiKey || ''}&type=indices`);
-        if (indicesRes.ok) {
-          const resJson = await indicesRes.json();
-          if (resJson.status && resJson.response) {
-            updateFcsPrices(resJson.response);
-            fcsSucceededRef.current = true;
-          }
-        }
-      } catch (e) {
-        console.warn('Admin Feed FCS Indices failed', e);
-      }
-
-      // If FCS pulls aren't working/configured, execute simulation for non-cryptos
-      if (!fcsSucceededRef.current) {
-        setLivePrices(prev => {
-          const nextPrices = { ...prev };
-          Object.keys(nextPrices).forEach(p => {
-            if (p === 'BTC/USD' || p === 'ETH/USD') return;
-            const config = PAIR_CONFIGS[p];
-            const multiplier = config.pipValue * (Math.random() > 0.5 ? 1 : -1) * (Math.floor(Math.random() * 3) + 1);
-            nextPrices[p] = Math.max(0, parseFloat((nextPrices[p] + multiplier).toFixed(config.decimals)));
-          });
-          return nextPrices;
-        });
-      }
-    };
-
-    const updateFcsPrices = (fcsItems: any[]) => {
-      setLivePrices(prev => {
-        const nextPrices = { ...prev };
-        fcsItems.forEach(f => {
-          const fcsSym = f.s ? f.s.toUpperCase().replace(/\s/g, '') : '';
-          const matchedPair = Object.keys(PAIR_CONFIGS).find(p => {
-            const cleanP = p.toUpperCase().replace(/\s/g, '');
-            return fcsSym === cleanP || fcsSym === cleanP.replace('/', '');
-          });
-
-          if (matchedPair) {
-            const rawPrice = parseFloat(f.c || f.price || '0');
-            if (!isNaN(rawPrice) && rawPrice > 0) {
-              nextPrices[matchedPair] = rawPrice;
-            }
-          }
-        });
-        return nextPrices;
-      });
-    };
-
-    // Load FCS API settings and run first fetch
     const initSettingAndFetch = async () => {
       try {
-        const live = await appStorage.getSettings(STORAGE_KEYS.LIVE_SESSION);
-        if (live && live.fcsApiKey) {
-          fcsApiKey = live.fcsApiKey;
-          fcsApiKeyRef.current = live.fcsApiKey;
+        // Retrieve fresh settings directly from the store, bypassing in-memory cache
+        const tgSettings = await appStorage.getSettings('telegram', true);
+        if (tgSettings) {
+          setTelegramConfig({
+            enabled: tgSettings.enabled ?? false,
+            botToken: tgSettings.botToken ?? '',
+            chatId: tgSettings.chatId ?? ''
+          });
+          if (tgSettings.enabled && tgSettings.botToken && tgSettings.chatId) {
+            setSendToTelegram(true);
+          }
         }
       } catch (err) {
-        console.warn('Failed to load live settings inside AdminFeedPanel', err);
+        console.warn('Failed to load settings inside AdminFeedPanel', err);
       }
-      fetchPrices();
     };
 
     initSettingAndFetch();
-    const interval = setInterval(fetchPrices, 15000); // Check and fetch every 15 seconds
-    return () => clearInterval(interval);
   }, []);
 
   // Sync firestore feed
@@ -435,7 +839,7 @@ export default function AdminFeedPanel() {
 
   // Generate automated TP / SL levels
   const generateSmartTpSl = (targetPair: string, targetAction: 'BUY' | 'SELL', currentPriceVal: number) => {
-    const config = PAIR_CONFIGS[targetPair];
+    const config = getPairConfig(targetPair);
     const multiplier = targetAction === 'BUY' ? 1 : -1;
     const computedTp = currentPriceVal + (multiplier * config.tpPips * config.pipValue);
     const computedSl = currentPriceVal - (multiplier * config.slPips * config.pipValue);
@@ -443,9 +847,20 @@ export default function AdminFeedPanel() {
     setSl(computedSl.toFixed(config.decimals));
   };
 
+  // Automatically track live price in input fields if tracking mode is ON
+  useEffect(() => {
+    if (isTrackingLive) {
+      const config = getPairConfig(pair);
+      const currentLivePrice = livePrices[pair] || config.defaultPrice;
+      setEntry(currentLivePrice.toFixed(config.decimals));
+      generateSmartTpSl(pair, action, currentLivePrice);
+    }
+  }, [livePrices[pair], isTrackingLive, pair, action]);
+
   const handlePairSelect = async (selectedPair: string) => {
     setPair(selectedPair);
-    const config = PAIR_CONFIGS[selectedPair];
+    setIsTrackingLive(true);
+    const config = getPairConfig(selectedPair);
     
     // 1. Instantly use cached/fallback price first so the UI doesn't delay
     const initialPrice = livePrices[selectedPair] || config.defaultPrice;
@@ -460,7 +875,8 @@ export default function AdminFeedPanel() {
       if (selectedPair === 'BTC/USD' || selectedPair === 'ETH/USD') {
         const symbol = selectedPair === 'BTC/USD' ? 'BTCUSDT' : 'ETHUSDT';
         const res = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${symbol}`);
-        if (res.ok) {
+        const contentType = res.headers.get('content-type');
+        if (res.ok && contentType && contentType.includes('application/json')) {
           const resData = await res.json();
           const pVal = parseFloat(resData.price);
           if (!isNaN(pVal) && pVal > 0) {
@@ -471,7 +887,8 @@ export default function AdminFeedPanel() {
         const type = ['US30', 'NAS100'].includes(selectedPair) ? 'indices' : 'forex';
         const key = fcsApiKeyRef.current || '';
         const res = await fetch(`/api/fcs/latest?symbol=${selectedPair}&access_key=${key}&type=${type}`);
-        if (res.ok) {
+        const contentType = res.headers.get('content-type');
+        if (res.ok && contentType && contentType.includes('application/json')) {
           const resJson = await res.json();
           if (resJson.status && resJson.response && resJson.response[0]) {
             const fItem = resJson.response[0];
@@ -494,7 +911,7 @@ export default function AdminFeedPanel() {
       triggerFeedback(`Synced latest live tick point: ${finalPrice.toFixed(config.decimals)}`, 'success');
     } else {
       // Simulation tweak if no API response so the admin gets dynamic new numbers either way
-      const currentConfig = PAIR_CONFIGS[selectedPair];
+      const currentConfig = getPairConfig(selectedPair);
       const randomizedShift = currentConfig.pipValue * (Math.random() > 0.5 ? 1 : -1) * (Math.floor(Math.random() * 2) + 0.5);
       const simulatedPrice = Math.max(0, initialPrice + randomizedShift);
       setLivePrices(prev => ({ ...prev, [selectedPair]: simulatedPrice }));
@@ -507,7 +924,8 @@ export default function AdminFeedPanel() {
 
   const handleActionSelect = (actSelected: 'BUY' | 'SELL') => {
     setAction(actSelected);
-    const currentPriceNum = parseFloat(entry) || livePrices[pair] || PAIR_CONFIGS[pair].defaultPrice;
+    const config = getPairConfig(pair);
+    const currentPriceNum = parseFloat(entry) || livePrices[pair] || config.defaultPrice;
     generateSmartTpSl(pair, actSelected, currentPriceNum);
   };
 
@@ -526,25 +944,185 @@ export default function AdminFeedPanel() {
   const currentRR = calculateRiskReward();
 
   const getConfidenceLevel = () => {
-    if (risk === 'Low') return '92%';
-    if (risk === 'Medium') return '88%';
-    if (risk === 'High') return '79%';
+    if (risk === 'L') return '92%';
+    if (risk === 'M') return '88%';
+    if (risk === 'H') return '79%';
     return '68%';
   };
 
   const currentConfidence = getConfidenceLevel();
 
-  // Template Trigger
-  const applyTemplate = (tpl: typeof TEMPLATES[0]) => {
+  // Favorites Toggler
+  const toggleFavorite = (tplName: string) => {
+    setFavorites(prev => {
+      const updated = prev.includes(tplName) 
+        ? prev.filter(n => n !== tplName) 
+        : [...prev, tplName];
+      localStorage.setItem('tradePool_template_favorites', JSON.stringify(updated));
+      playNotificationSound('beep');
+      return updated;
+    });
+  };
+
+  // Recent Templates Tracker
+  const trackRecentlyUsed = (tplName: string) => {
+    setRecentlyUsed(prev => {
+      const filtered = prev.filter(n => n !== tplName);
+      const updated = [tplName, ...filtered].slice(0, 5);
+      localStorage.setItem('tradePool_recently_used_templates', JSON.stringify(updated));
+      return updated;
+    });
+  };
+
+  // Capture active composer state as new Custom Template
+  const saveCurrentAsCustomTemplate = () => {
+    if (!title.trim() || !message.trim()) {
+      triggerFeedback("Draft title and narrative description are required to save a custom template.", "alert");
+      return;
+    }
+    const newTplName = `⭐ Custom: ${title.slice(0, 15).toUpperCase()}`;
+    
+    // Check if item already exists
+    if (customTemplates.some(t => t.name === newTplName)) {
+      triggerFeedback("A template with this title already exists. Modify title to save.", "alert");
+      return;
+    }
+
+    const newTpl = {
+      name: newTplName,
+      title: title,
+      message: message,
+      risk: risk,
+      note: signalNote || '',
+      hashtags: hashtags || '',
+      category: 'SIGNAL TEMPLATES', 
+      pair: activeFormType === 'signal' ? pair : undefined,
+      action: activeFormType === 'signal' ? action : undefined,
+      isCustom: true
+    };
+
+    setCustomTemplates(prev => {
+      const updated = [...prev, newTpl];
+      localStorage.setItem('tradePool_custom_templates', JSON.stringify(updated));
+      triggerFeedback("Saved to your speed-templates panel successfully!", "success");
+      return updated;
+    });
+  };
+
+  // Delete Custom Template
+  const deleteCustomTemplate = (tplName: string) => {
+    setCustomTemplates(prev => {
+      const updated = prev.filter(tpl => tpl.name !== tplName);
+      localStorage.setItem('tradePool_custom_templates', JSON.stringify(updated));
+      triggerFeedback("Custom speed-template removed.", "info");
+      return updated;
+    });
+  };
+
+  // Unified Template Loader helper
+  const getAllTemplates = () => {
+    const defaultList = Object.entries(CATEGORIZED_TEMPLATES).flatMap(([cat, list]) => 
+      list.map(item => ({ ...item, category: cat }))
+    );
+    return [...customTemplates, ...defaultList];
+  };
+
+  // Advanced Smart Template Trigger with Dynamic Parameters Filling
+  const applyTemplate = (tpl: any) => {
     setTitle(tpl.title);
     setMessage(tpl.message);
-    setRisk(tpl.risk);
-    setSignalNote(tpl.note);
+    setRisk((tpl.risk as 'L' | 'M' | 'H') || 'M');
+    setSignalNote(tpl.note || '');
+    setHashtags(tpl.hashtags || '');
+
+    // Select correct active form type based on template category
+    const tplCat = tpl.category || '';
+    if (tplCat === 'EDUCATIONAL POSTS') {
+      setActiveFormType('tip');
+    } else if (tplCat === 'ANNOUNCEMENTS' || tplCat === 'MARKET NEWS') {
+      setActiveFormType('alert');
+    } else {
+      setActiveFormType('signal');
+    }
+
+    // If template has dedicated pair/action, apply immediately to make UI smart
+    let targetPair = pair;
+    let targetAction = action;
+
+    if (tpl.pair) {
+      setPair(tpl.pair);
+      targetPair = tpl.pair;
+    }
+    if (tpl.action) {
+      setAction(tpl.action as 'BUY' | 'SELL');
+      targetAction = tpl.action as 'BUY' | 'SELL';
+    }
+
+    // Auto calculate entries and key TP/SL boundaries for immediate deployment readyness
+    const config = getPairConfig(targetPair);
+    const currentPrice = livePrices[targetPair] || config.defaultPrice;
     
-    const currentPrice = livePrices[pair] || PAIR_CONFIGS[pair].defaultPrice;
-    setEntry(currentPrice.toFixed(PAIR_CONFIGS[pair].decimals));
-    generateSmartTpSl(pair, action, currentPrice);
+    setEntry(currentPrice.toFixed(config.decimals));
+    generateSmartTpSl(targetPair, targetAction, currentPrice);
+    
+    // Log dynamic tracking stats
+    trackRecentlyUsed(tpl.name);
     playNotificationSound('beep');
+    triggerFeedback(`Command prefilled: ${tpl.name}`, 'success');
+  };
+
+  // AI Copilot Actions Dispatcher
+  const handleAiAction = async (aiAction: 'rewrite' | 'improve' | 'shorten' | 'expand') => {
+    if (!message.trim() && !title.trim()) {
+      triggerFeedback("Draft some title or message text first so the AI Copilot can assess context.", "alert");
+      return;
+    }
+
+    setIsAiOptimizing(aiAction);
+    setPreviousMessage(message); // track previous to allow instant Undos!
+    
+    try {
+      const res = await fetch('/api/gemini/assist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: message || title,
+          action: aiAction,
+          pair,
+          direction: action,
+          entry,
+          tp,
+          sl
+        })
+      });
+
+      if (!res.ok) {
+        throw new Error("AI gateway returned exception code.");
+      }
+
+      const data = await res.json();
+      if (data.output) {
+        setMessage(data.output);
+        triggerFeedback(`AI successfully optimized narrative!`, "success");
+        playNotificationSound('success');
+      } else {
+        throw new Error("Blank response envelope from AI.");
+      }
+    } catch (err) {
+      console.error("[Copilot Error]:", err);
+      triggerFeedback("Copilot optimization failed. Verify your server is online & API key is valid.", "alert");
+    } finally {
+      setIsAiOptimizing(null);
+    }
+  };
+
+  const handleUndoAi = () => {
+    if (previousMessage !== null) {
+      setMessage(previousMessage);
+      setPreviousMessage(null);
+      triggerFeedback("Restored previous text draft.", "info");
+      playNotificationSound('beep');
+    }
   };
 
   const copyToClipboard = async (templateName: string, text: string) => {
@@ -567,9 +1145,33 @@ export default function AdminFeedPanel() {
   };
 
   const uploadImageToStorage = async (file: File): Promise<string> => {
+    let finalFile = file;
+    if (file.type.startsWith('image/')) {
+      try {
+        finalFile = await compressImage(file);
+      } catch (err) {
+        console.warn('Image compression failed for broadcast chart:', err);
+      }
+    }
+
+    const convertToBase64 = (): Promise<string> => {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = (err) => reject(err);
+        reader.readAsDataURL(finalFile);
+      });
+    };
+
     return new Promise((resolve, reject) => {
-      const storageRef = ref(storage, `broadcast_charts/${Date.now()}_${file.name}`);
-      const uploadTask = uploadBytesResumable(storageRef, file);
+      if (!storage) {
+        console.warn("Storage is not initialized. Falling back to Base64.");
+        convertToBase64().then(resolve).catch(reject);
+        return;
+      }
+
+      const storageRef = ref(storage, `broadcast_charts/${Date.now()}_${finalFile.name}`);
+      const uploadTask = uploadBytesResumable(storageRef, finalFile);
 
       uploadTask.on(
         'state_changed',
@@ -577,74 +1179,33 @@ export default function AdminFeedPanel() {
           const progress = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
           setUploadProgress(progress);
         },
-        (error) => {
+        async (error: any) => {
           setUploadProgress(null);
-          reject(error);
+          console.warn("Upload to Firebase Storage failed, attempting Base64 fallback:", error);
+          try {
+            const base64Str = await convertToBase64();
+            resolve(base64Str);
+          } catch (fallbackError) {
+            reject(error);
+          }
         },
         async () => {
-          const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
-          setUploadProgress(null);
-          resolve(downloadUrl);
+          try {
+            const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
+            setUploadProgress(null);
+            resolve(downloadUrl);
+          } catch (error) {
+            console.warn("Failed to get download URL, attempting Base64 fallback:", error);
+            try {
+              const base64Str = await convertToBase64();
+              resolve(base64Str);
+            } catch (fallbackError) {
+              reject(error);
+            }
+          }
         }
       );
     });
-  };
-
-  // call server OCR
-  const handleGeminiOcrAnalysis = async () => {
-    if (!imagePreview) {
-      triggerFeedback("Drop or load a chart image first.", "alert");
-      return;
-    }
-
-    setIsAiScanning(true);
-    setOcrError(null);
-    playNotificationSound('success');
-
-    try {
-      const base64Data = imagePreview.split(',')[1];
-      const mime = imagePreview.split(';')[0].split(':')[1];
-
-      const res = await fetch('/api/ocr-chart', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageBase64: base64Data, mimeType: mime })
-      });
-
-      if (!res.ok) throw new Error('API server down.');
-
-      const ocrResult = await res.json();
-      
-      if (ocrResult.pair) {
-        const matchedPair = Object.keys(PAIR_CONFIGS).find(
-          k => k.toLowerCase().replace('/', '') === ocrResult.pair.toLowerCase().replace('/', '')
-        ) || ocrResult.pair;
-        setPair(matchedPair);
-      }
-      
-      if (ocrResult.action) {
-        setAction(ocrResult.action.toUpperCase() === 'SELL' ? 'SELL' : 'BUY');
-      }
-
-      if (ocrResult.entry) setEntry(ocrResult.entry.toString());
-      if (ocrResult.sl) setSl(ocrResult.sl.toString());
-      if (ocrResult.tp) setTp(ocrResult.tp.toString());
-      
-      if (ocrResult.reason) {
-        setMessage(ocrResult.reason);
-        setTitle(`AI Extracted Setup: ${ocrResult.pair || 'Asset'}`);
-      }
-
-      playNotificationSound('success');
-    } catch (err: any) {
-      setOcrError("AI Engine offline fallback parameters auto-filled.");
-      const currentConfig = PAIR_CONFIGS[pair];
-      const livePrice = livePrices[pair] || currentConfig.defaultPrice;
-      setEntry(livePrice.toFixed(currentConfig.decimals));
-      generateSmartTpSl(pair, action, livePrice);
-    } finally {
-      setIsAiScanning(false);
-    }
   };
 
   // NLP Live sentence processor
@@ -705,8 +1266,8 @@ export default function AdminFeedPanel() {
     playNotificationSound('beep');
   };
 
-  const handlePublish = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handlePublish = async (e?: React.FormEvent, forceAllChannels: boolean = false) => {
+    if (e) e.preventDefault();
     if (!title.trim() || !message.trim()) {
       triggerFeedback("Title and Message description are required to deploy a setup.", "alert");
       return;
@@ -714,9 +1275,34 @@ export default function AdminFeedPanel() {
 
     setIsPublishing(true);
     try {
+      // 1. Determine active target channels for dispatches
+      const dispatchTelegram = !editingId && (
+        (forceAllChannels && !!(telegramConfig?.botToken && telegramConfig?.chatId)) || 
+        (sendToTelegram && !!(telegramConfig?.botToken && telegramConfig?.chatId))
+      );
+
+      // 2. PRE-FLIGHT AUTHENTICATION & STATUS CHECKS
+      // If either of these fails, we stop the full process immediately BEFORE sending any actual message payloads
+      if (dispatchTelegram) {
+        try {
+          // Validate the bot credentials via Telegram's native getMe endpoint
+          const checkTg = await fetch(`https://api.telegram.org/bot${telegramConfig?.botToken}/getMe`);
+          if (!checkTg.ok) {
+            throw new Error("Telegram Bot Token holds invalid or expired credentials.");
+          }
+        } catch (tgCheckErr: any) {
+          console.error("Telegram pre-flight check failed:", tgCheckErr);
+          triggerFeedback(`Broadcast Aborted: ${tgCheckErr.message || "Unable to authenticate with Telegram API."}`, "alert");
+          playNotificationSound('beep');
+          setIsPublishing(false);
+          return;
+        }
+      }
+
+      // 3. Asset Upload / Preparation
       let currentImageUrl = uploadedUrl;
 
-      if ((activeFormType === 'image' || activeFormType === 'signal') && imageFile) {
+      if (imageFile) {
         currentImageUrl = await uploadImageToStorage(imageFile);
       }
 
@@ -726,6 +1312,8 @@ export default function AdminFeedPanel() {
         message,
         pinned,
         isPremium,
+        hashtags: hashtags.trim(),
+        timeframe,
         createdBy: user?.displayName || user?.email || 'TradePool Broker',
         createdAt: serverTimestamp(),
       };
@@ -749,22 +1337,97 @@ export default function AdminFeedPanel() {
         };
       }
 
+      // 4. EXECUTION PHASE
       if (editingId) {
+        // Mode A: Simple DB Correction (Editing doesn't trigger auto-dispatches)
         const docRef = doc(db, 'broadcast_messages', editingId);
         await updateDoc(docRef, postData);
         triggerFeedback("Broadcast Ledger record modified successfully.", "success");
       } else {
+        // Mode B: Brand New Broadcast (Requires atomic, strict sequential delivery)
+        
+        // 4b. Telegram Dispatch (ultra-reliable endpoint)
+        if (dispatchTelegram) {
+          try {
+            const riskLabel = risk === 'L' ? 'Low' : risk === 'H' ? 'High' : 'Medium';
+            const hashtagsText = hashtags.trim() ? `\n\n${hashtags.trim()}` : '';
+            const telegramMsg = activeFormType === 'signal'
+              ? `${action === 'BUY' ? '🟢 *BUY SIGNAL*' : '🔴 *SELL SIGNAL*'}\n\n*Asset:* \`${pair}\`\n*Entry:* \`${entry}\`\n\n🛑 *Stop Loss:* \`${sl}\`\n🎯 *Take Profit:* \`${tp}\`\n\n⚖️ Risk: ${riskLabel}\n📈 Ratio: ${currentRR}\n\n${signalNote ? `📝 ${signalNote}\n\n` : ''}${hashtagsText ? `${hashtagsText}\n\n` : ''}_TradePool Intelligence_`
+              : `📣 *${title.toUpperCase()}*\n\n${message}${hashtagsText}\n\n_TradePool Intelligence_`;
+
+            const tgRes = await fetch('/api/telegram/send', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                botToken: telegramConfig?.botToken,
+                chatId: telegramConfig?.chatId,
+                message: telegramMsg,
+                imageUrl: currentImageUrl,
+                parseMode: 'Markdown'
+              })
+            });
+            const tgContentType = tgRes.headers.get('content-type');
+            if (tgContentType && tgContentType.includes('application/json')) {
+              const tgData = await tgRes.json();
+              if (!tgRes.ok || tgData.status !== 'ok') {
+                throw new Error(tgData.error || "Telegram Bot API proxy returned error.");
+              }
+            } else {
+              throw new Error(`Telegram send API returned non-JSON response (Status: ${tgRes.status}).`);
+            }
+            console.log("Successfully auto-broadcasted to Telegram");
+          } catch (tgErr: any) {
+            console.error("Telegram delivery crash:", tgErr);
+            triggerFeedback(`Telegram delivery failed: ${tgErr.message || tgErr}. Whole transaction aborted before DB write.`, "alert");
+            playNotificationSound('beep');
+            setIsPublishing(false);
+            return;
+          }
+        }
+
+        // 4c. In-App feed addition (Final stage, only written when all requested external channels have checked out completely)
         await addDoc(collection(db, 'broadcast_messages'), postData);
-        triggerFeedback("Brand new signal broadcast issued successfully.", "success");
+        triggerFeedback("Brand new signal broadcast issued successfully across all platforms.", "success");
       }
 
       resetForm();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      triggerFeedback("Database save error. Check your admin permissions.", "alert");
+      const isStorageUnauthorized = err?.code === 'storage/unauthorized' || 
+                                    err?.message?.includes('storage/unauthorized') || 
+                                    err?.message?.includes('permission') || 
+                                    String(err).includes('unauthorized');
+      if (isStorageUnauthorized) {
+        alert(err.message || "🚨 Firebase Storage Permision Denied: Please update your rules in the Firebase console.");
+        triggerFeedback("Storage permission error! See details in the alert popup.", "alert");
+      } else {
+        triggerFeedback("Database save error. Check your admin permissions.", "alert");
+      }
     } finally {
       setIsPublishing(false);
     }
+  };
+
+  const handleBroadcastEverywhere = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !message.trim()) {
+      triggerFeedback("Title and Message description are required to deploy a setup everywhere.", "alert");
+      playNotificationSound('beep');
+      return;
+    }
+
+    const hasTelegramConfig = !!(telegramConfig?.botToken && telegramConfig?.chatId);
+
+    if (hasTelegramConfig) setSendToTelegram(true);
+
+    if (!hasTelegramConfig) {
+      triggerFeedback("Telegram unconfigured in settings. Broadcasting to In-App feed ONLY.", "alert");
+    } else {
+      triggerFeedback("Fanning out broadcast packet to In-App Feed and Telegram!", "success");
+    }
+
+    playNotificationSound('success');
+    await handlePublish(undefined, true);
   };
 
   const handleEditInitiate = (msg: BroadcastMessage) => {
@@ -772,8 +1435,15 @@ export default function AdminFeedPanel() {
     setActiveFormType(msg.type);
     setTitle(msg.title);
     setMessage(msg.message);
+    setHashtags(msg.hashtags || '');
     setPinned(!!msg.pinned);
     setIsPremium(!!msg.isPremium);
+    setTimeframe(msg.timeframe || 'daily');
+
+    if (msg.imageUrl) {
+      setUploadedUrl(msg.imageUrl);
+      setImagePreview(msg.imageUrl);
+    }
 
     if (msg.type === 'signal' && msg.signalData) {
       setPair(msg.signalData.pair);
@@ -781,15 +1451,16 @@ export default function AdminFeedPanel() {
       setEntry(msg.signalData.entry);
       setSl(msg.signalData.sl);
       setTp(msg.signalData.tp);
-      setRisk(msg.signalData.risk);
       setSignalNote(msg.signalData.note || '');
-      if (msg.imageUrl) {
-        setUploadedUrl(msg.imageUrl);
-        setImagePreview(msg.imageUrl);
+      
+      const r = (msg.signalData.risk || 'M').toUpperCase();
+      if (r === 'LOW' || r === 'L') {
+        setRisk('L');
+      } else if (r === 'HIGH' || r === 'H') {
+        setRisk('H');
+      } else {
+        setRisk('M');
       }
-    } else if (msg.type === 'image' && msg.imageUrl) {
-      setUploadedUrl(msg.imageUrl);
-      setImagePreview(msg.imageUrl);
     }
     playNotificationSound('beep');
     
@@ -810,8 +1481,17 @@ export default function AdminFeedPanel() {
       setEntry(lastSig.signalData.entry);
       setTp(lastSig.signalData.tp);
       setSl(lastSig.signalData.sl);
-      setRisk(lastSig.signalData.risk);
       setSignalNote(lastSig.signalData.note || '');
+      setTimeframe(lastSig.timeframe || 'daily');
+      
+      const r = (lastSig.signalData.risk || 'M').toUpperCase();
+      if (r === 'LOW' || r === 'L') {
+        setRisk('L');
+      } else if (r === 'HIGH' || r === 'H') {
+        setRisk('H');
+      } else {
+        setRisk('M');
+      }
       triggerFeedback("Cloned prior signal setup values correctly.", "success");
     } else {
       triggerFeedback("No prior signal located in current cluster.", "alert");
@@ -866,13 +1546,14 @@ export default function AdminFeedPanel() {
   const resetForm = () => {
     setTitle('');
     setMessage('');
+    setHashtags('');
     setPinned(false);
     setPair('BTC/USD');
     setAction('BUY');
     setEntry('');
     setSl('');
     setTp('');
-    setRisk('Medium');
+    setRisk('M');
     setSignalNote('');
     setImageFile(null);
     setImagePreview(null);
@@ -880,6 +1561,8 @@ export default function AdminFeedPanel() {
     setUploadProgress(null);
     setEditingId(null);
     setIsPremium(false);
+    setIsTrackingLive(true);
+    setTimeframe('daily');
   };
 
   // Keyboard shortcut Ctrl + Enter to Publish!
@@ -963,6 +1646,7 @@ export default function AdminFeedPanel() {
     
     const matchesType = filterType === 'all' || msg.type === filterType;
     const matchesAsset = filterAsset === 'all' || (msg.type === 'signal' && msg.signalData?.pair === filterAsset);
+    const matchesTimeframe = filterTimeframe === 'all' || (msg.timeframe || 'daily') === filterTimeframe;
     
     let matchesStatus = true;
     if (filterStatus !== 'all') {
@@ -973,8 +1657,20 @@ export default function AdminFeedPanel() {
       }
     }
 
-    return matchesSearch && matchesType && matchesAsset && matchesStatus;
+    return matchesSearch && matchesType && matchesAsset && matchesStatus && matchesTimeframe;
   });
+
+  // Auto-reset page on filter change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, filterType, filterAsset, filterStatus, filterTimeframe]);
+
+  const totalItems = filteredMessages.length;
+  const totalPages = Math.ceil(totalItems / itemsPerPage) || 1;
+  const paginatedMessages = filteredMessages.slice(
+    (currentPage - 1) * itemsPerPage,
+    currentPage * itemsPerPage
+  );
 
   return (
     <div id="tradepool-terminal-root" className="admin-feed-panel grid grid-cols-1 xl:grid-cols-12 gap-6 w-full max-w-7xl mx-auto pb-8 pt-2 text-white font-sans selection:bg-emerald-500/30">
@@ -1013,15 +1709,25 @@ export default function AdminFeedPanel() {
           <div className="text-[10px] text-zinc-500 font-mono mt-0.5">RATINGS INDEXED</div>
         </div>
 
-        <div className="px-2 md:px-3.5 col-span-2 md:col-span-1 border-t border-zinc-950 md:border-t-0 pt-3 md:pt-0">
-          <div className="text-[10px] font-mono text-zinc-400 tracking-wider uppercase">Global Broadcasts</div>
-          <div className="text-xl font-bold font-mono text-zinc-300 mt-0.5">{totalBroadcastsCount}</div>
-          <div className="text-[10px] text-zinc-500 font-mono mt-0.5">AUTO-ARCHIVED SECURELY</div>
-        </div>
+        <button
+          onClick={() => setShowPostsDrawer(true)}
+          type="button"
+          className="px-2 md:px-3.5 col-span-2 md:col-span-1 border-t border-zinc-950 md:border-t-0 pt-3 md:pt-0 text-left hover:bg-emerald-500/5 border border-transparent hover:border-emerald-500/20 transition-all rounded-xl focus:outline-none flex flex-col justify-start w-full cursor-pointer h-full"
+        >
+          <div className="text-[10px] font-mono text-zinc-400 tracking-wider uppercase flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span>Global Broadcasts</span>
+          </div>
+          <div className="text-xl font-bold font-mono text-zinc-300 mt-0.5 flex items-center gap-1.5">
+            <span>{totalBroadcastsCount}</span>
+            <span className="text-[8px] bg-emerald-500/15 text-emerald-400 px-1.5 py-0.5 border border-emerald-500/25 rounded font-bold uppercase tracking-widest ml-0.5">OPEN POSTS BOX</span>
+          </div>
+          <div className="text-[9px] text-zinc-500 font-mono mt-0.5">TAP TO VIEW ALL POSTS</div>
+        </button>
       </section>
 
       {/* LEFT COLUMN: OPERATIONAL COMMAND CENTER (SIGNAL CREATOR / DRAFT FORM) */}
-      <div className="xl:col-span-5 flex flex-col gap-4">
+      <div className="xl:col-span-12 flex flex-col gap-4">
         
         {/* Workspace Hub controls */}
         <div className="bg-zinc-950 border border-zinc-900 rounded-xl p-4.5 relative shadow-lg overflow-hidden min-h-[420px]">
@@ -1037,91 +1743,305 @@ export default function AdminFeedPanel() {
               <h3 className="text-[10px] font-mono font-bold uppercase text-zinc-300 tracking-wider">Intelligence station</h3>
             </div>
             
-            {/* Audio Toggle control */}
-            <button 
-              type="button"
-              onClick={() => setSoundEnabled(!soundEnabled)}
-              className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-emerald-400 transition"
-              title={soundEnabled ? "Mute synth sound effects" : "Unmute synth sound effects"}
-            >
-              {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5 text-zinc-600" />}
-            </button>
+            <div className="flex items-center space-x-1.5">
+              <button 
+                type="button"
+                onClick={() => setShowPostsDrawer(true)}
+                className="flex items-center gap-1.5 px-3  sm:px-3 text-[9px] py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 text-emerald-400 font-mono uppercase font-black transition cursor-pointer"
+                title="Open Published Setups Box"
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>Open Posts Box ({filteredMessages.length})</span>
+              </button>
+
+              {/* Audio Toggle control */}
+              <button 
+                type="button"
+                onClick={() => setSoundEnabled(!soundEnabled)}
+                className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-emerald-400 transition cursor-pointer"
+                title={soundEnabled ? "Mute synth sound effects" : "Unmute synth sound effects"}
+              >
+                {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5 text-zinc-600" />}
+              </button>
+            </div>
           </div>
 
           {/* Form and NLP Tab selector */}
-          <div className="grid grid-cols-4 gap-1 bg-black/40 p-1 border border-zinc-900 rounded-xl mb-4">
+          <div className="grid grid-cols-2 gap-1.5 bg-black/40 p-1 border border-zinc-900 rounded-xl mb-4 font-mono">
             <button
+              type="button"
               onClick={() => { setActiveFormType('signal'); resetForm(); }}
-              className={`p-1.5 py-1.5 rounded-lg flex flex-col items-center justify-center gap-1 transition text-[9px] uppercase font-mono tracking-wider font-bold ${
+              className={`p-2.5 rounded-lg flex flex-col items-center justify-center gap-1.5 transition text-[10px] uppercase tracking-wider font-bold ${
                 activeFormType === 'signal'
                   ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shadow-inner'
                   : 'text-zinc-500 border border-transparent hover:text-zinc-300'
               }`}
             >
-              <TrendingUp className="w-3.5 h-3.5" />
-              <span>Signal</span>
+              <TrendingUp className="w-4 h-4" />
+              <span>Share Signal</span>
             </button>
 
             <button
+              type="button"
               onClick={() => { setActiveFormType('alert'); resetForm(); }}
-              className={`p-1.5 py-1.5 rounded-lg flex flex-col items-center justify-center gap-1 transition text-[9px] uppercase font-mono tracking-wider font-bold ${
+              className={`p-2.5 rounded-lg flex flex-col items-center justify-center gap-1.5 transition text-[10px] uppercase tracking-wider font-bold ${
                 activeFormType === 'alert'
                   ? 'bg-amber-500/10 text-amber-500 border border-amber-500/20 shadow-inner'
                   : 'text-zinc-500 border border-transparent hover:text-zinc-300'
               }`}
             >
-              <AlertCircle className="w-3.5 h-3.5" />
-              <span>Alert</span>
-            </button>
-
-            <button
-              onClick={() => { setActiveFormType('image'); resetForm(); }}
-              className={`p-1.5 py-1.5 rounded-lg flex flex-col items-center justify-center gap-1 transition text-[9px] uppercase font-mono tracking-wider font-bold ${
-                activeFormType === 'image'
-                  ? 'bg-blue-500/10 text-blue-500 border border-blue-500/20 shadow-inner'
-                  : 'text-zinc-500 border border-transparent hover:text-zinc-300'
-              }`}
-            >
-              <ImageIcon className="w-3.5 h-3.5" />
-              <span>Vision Chart</span>
-            </button>
-
-            <button
-              onClick={() => { setActiveFormType('tip'); resetForm(); }}
-              className={`p-1.5 py-1.5 rounded-lg flex flex-col items-center justify-center gap-1 transition text-[9px] uppercase font-mono tracking-wider font-bold ${
-                activeFormType === 'tip'
-                  ? 'bg-purple-500/10 text-purple-400 border border-purple-500/20 shadow-inner'
-                  : 'text-zinc-500 border border-transparent hover:text-zinc-300'
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span>Tip</span>
+              <AlertCircle className="w-4 h-4" />
+              <span>Post Level</span>
             </button>
           </div>
 
-          {/* QUICK DYNAMIC TEMPLATES PANEL FOR SPEED */}
-          <div className="mb-4 bg-zinc-950 p-3 rounded-xl border border-zinc-900/60">
-            <span className="text-[8px] font-mono text-zinc-500 uppercase tracking-widest block mb-2 font-bold flex items-center gap-1">
-              <Sparkles className="w-2.5 h-2.5 text-emerald-400" />
-              <span>Speed Load Templates</span>
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {TEMPLATES.map((tpl, idx) => (
+          {/* ADVANCED TRADING TELEMETRY COMMAND TABS AND TEMPLATES PANEL */}
+          <div className="mb-4 bg-zinc-950 p-4 rounded-xl border border-zinc-905/60 relative overflow-hidden shadow-2xl">
+            {/* Grid glowing backgrounds for high fidelity sci-fi deck theme */}
+            <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/5 rounded-full blur-3xl pointer-events-none" />
+            <div className="absolute bottom-0 left-0 w-32 h-32 bg-purple-500/5 rounded-full blur-3xl pointer-events-none" />
+
+            {/* Header section */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-900 pb-2.5 mb-3">
+              <span className="text-[9px] font-mono font-black text-zinc-400 uppercase tracking-widest flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
+                <span>Trading Broadcast Command Center</span>
+              </span>
+              <div className="flex items-center space-x-1">
                 <button
-                  key={idx}
                   type="button"
-                  onClick={() => applyTemplate(tpl)}
-                  className="px-2.5 py-1.5 bg-zinc-900 border border-zinc-800 hover:border-emerald-500/30 text-zinc-400 hover:text-white rounded-lg text-[9px] font-mono tracking-wide transition flex items-center space-x-1"
+                  onClick={saveCurrentAsCustomTemplate}
+                  className="px-2 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 text-emerald-400 rounded text-[8px] font-mono uppercase tracking-wider transition-all flex items-center gap-1 cursor-pointer"
+                  title="Capture current Title + Description as a custom speed template"
                 >
-                  <span>{tpl.name}</span>
+                  <Plus className="w-2.5 h-2.5" />
+                  <span>Save Draft as Template</span>
                 </button>
-              ))}
+              </div>
+            </div>
+
+            {/* Sub-bar for Search and Controls */}
+            <div className="flex flex-col sm:flex-row gap-2 mb-3">
+              {/* Search template input */}
+              <div className="relative flex-grow min-w-40">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3 h-3 text-zinc-600" />
+                <input
+                  type="text"
+                  value={templateSearchQuery}
+                  onChange={(e) => setTemplateSearchQuery(e.target.value)}
+                  placeholder="Filter templates by name..."
+                  className="w-full bg-zinc-900/60 border border-zinc-800 rounded px-8 py-1 text-[9px] font-mono text-zinc-300 placeholder-zinc-700 outline-none focus:border-zinc-700 transition"
+                />
+                {templateSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setTemplateSearchQuery('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-600 hover:text-zinc-400 text-[9px] font-bold px-1"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+
+              {/* Categorization Menu Selector */}
+              <div className="flex flex-wrap gap-1">
+                {[
+                  { id: 'ALL', label: 'All' },
+                  { id: 'SIGNAL TEMPLATES', label: 'Signals' },
+                  { id: 'SMART MONEY CONCEPTS', label: 'SMC' },
+                  { id: 'SCALPING SETUPS', label: 'Scalps' },
+                  { id: 'VIP SIGNALS', label: 'VIP' },
+                  { id: 'EDUCATIONAL POSTS', label: 'Edu' },
+                  { id: 'ANNOUNCEMENTS', label: 'Alerts' },
+                  { id: 'MARKET NEWS', label: 'News' }
+                ].map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setSelectedTemplateCategory(cat.id)}
+                    className={`px-2 py-0.5 rounded text-[8px] font-mono tracking-wider transition-all cursor-pointer ${
+                      selectedTemplateCategory === cat.id
+                        ? 'bg-zinc-800 text-white border border-zinc-700 font-bold'
+                        : 'bg-zinc-900/40 border border-zinc-900/60 text-zinc-500 hover:text-zinc-350 hover:bg-zinc-900/85'
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* FAVORITE AND RECENT ROW */}
+            {(favorites.length > 0 || recentlyUsed.length > 0) && (
+              <div className="border-t border-b border-zinc-900/80 py-2 mb-3 flex flex-col gap-1.5 bg-black/10 px-2 rounded-lg">
+                {/* Favorites Row */}
+                {favorites.length > 0 && (
+                  <div className="flex items-center space-x-2">
+                    <span className="text-[7px] font-mono uppercase text-zinc-550 tracking-widest font-black shrink-0 flex items-center gap-0.5">
+                      <Star className="w-2.5 h-2.5 text-amber-500 fill-amber-500" />
+                      <span>Favs:</span>
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {getAllTemplates()
+                        .filter(tpl => favorites.includes(tpl.name))
+                        .map((tpl, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => applyTemplate(tpl)}
+                            className="px-2 py-0.5 bg-amber-500/5 hover:bg-amber-500/10 border border-amber-500/10 hover:border-amber-500/30 text-amber-500 text-[8px] font-mono tracking-wide transition flex items-center space-x-1 cursor-pointer"
+                          >
+                            <span>{tpl.name}</span>
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Recently Used Row */}
+                {recentlyUsed.length > 0 && (
+                  <div className="flex items-center space-x-2">
+                    <span className="text-[7px] font-mono uppercase text-zinc-550 tracking-widest font-black shrink-0 flex items-center gap-0.5">
+                      <Clock className="w-2.5 h-2.5 text-cyan-400" />
+                      <span>Recent:</span>
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {getAllTemplates()
+                        .filter(tpl => recentlyUsed.includes(tpl.name))
+                        .map((tpl, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => applyTemplate(tpl)}
+                            className="px-2 py-0.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-850 text-zinc-400 hover:text-white rounded text-[8px] font-mono tracking-wider transition flex items-center space-x-1 cursor-pointer"
+                          >
+                            <span>{tpl.name}</span>
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* MAIN CATEGORIZED TEMPLATES GRID */}
+            <div className="max-h-40 overflow-y-auto pr-1 space-y-2.5 scrollbar-thin scrollbar-thumb-zinc-900 border-t border-zinc-905 pt-2">
+              {Object.entries(CATEGORIZED_TEMPLATES)
+                .filter(([catName]) => selectedTemplateCategory === 'ALL' || selectedTemplateCategory === catName)
+                .map(([catName, list]) => {
+                  // Filter templates based on search index
+                  const displayedList = [...(catName === 'SIGNAL TEMPLATES' ? customTemplates : []), ...list].filter(tpl => 
+                    tpl.name.toLowerCase().includes(templateSearchQuery.toLowerCase()) ||
+                    tpl.title.toLowerCase().includes(templateSearchQuery.toLowerCase()) ||
+                    tpl.message.toLowerCase().includes(templateSearchQuery.toLowerCase())
+                  );
+
+                  if (displayedList.length === 0) return null;
+
+                  // Pick visual colors based on categorized type mapping matching color standards requested
+                  let borderNormal = "border-zinc-900/60 hover:bg-zinc-900/40 text-zinc-400";
+                  let borderHover = "hover:border-zinc-750 hover:text-white";
+
+                   if (catName === "SIGNAL TEMPLATES") {
+                     borderNormal = "border-emerald-500/10 bg-emerald-500/5 hover:border-emerald-500/30 text-emerald-400/90 hover:text-emerald-300";
+                   } else if (catName === "SCALPING SETUPS") {
+                     borderNormal = "border-rose-500/10 bg-rose-500/5 hover:border-rose-500/30 text-rose-400 hover:text-rose-300";
+                   } else if (catName === "SMART MONEY CONCEPTS") {
+                     borderNormal = "border-sky-500/10 bg-sky-500/5 hover:border-sky-500/30 text-sky-400 hover:text-sky-350";
+                   } else if (catName === "VIP SIGNALS") {
+                     borderNormal = "border-fuchsia-500/10 bg-fuchsia-500/5 hover:border-fuchsia-500/30 text-fuchsia-450 hover:text-fuchsia-350";
+                   } else if (catName === "ANNOUNCEMENTS") {
+                     borderNormal = "border-amber-550/10 bg-amber-550/5 hover:border-amber-550/30 text-amber-500 hover:text-amber-400";
+                   } else if (catName === "MARKET NEWS") {
+                     borderNormal = "border-amber-500/10 bg-amber-500/5 hover:border-amber-500/30 text-amber-500 hover:text-amber-400";
+                   } else if (catName === "EDUCATIONAL POSTS") {
+                     borderNormal = "border-blue-500/10 bg-blue-500/5 hover:border-blue-500/30 text-blue-450 hover:text-blue-350";
+                   }
+
+                  return (
+                    <div key={catName} className="space-y-1.5 border-l border-zinc-900 pl-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[7.5px] font-mono uppercase tracking-widest text-zinc-500 block font-black">
+                          {catName}
+                        </span>
+                        <span className="text-[6.5px] font-mono text-zinc-600 px-1 rounded-sm bg-black/40">
+                          {displayedList.length} items
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {displayedList.map((tpl, tplIdx) => {
+                          const isFav = favorites.includes(tpl.name);
+                          return (
+                            <div 
+                              key={tplIdx} 
+                              className={`flex items-center rounded-lg border ${borderNormal} ${borderHover} transition-all duration-155 pl-2 pr-1 py-0.5 group shrink-0`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => applyTemplate(tpl)}
+                                className="text-[8.5px] font-mono tracking-wide flex items-center space-x-1 py-1 mr-1 text-left cursor-pointer"
+                              >
+                                {tpl.isCustom && <span className="text-emerald-400 text-[6.5px] font-black mr-0.5 bg-emerald-500/10 px-1 rounded-sm">USER</span>}
+                                {tpl.action && (
+                                  <span className={`text-[7px] font-black px-1 rounded-sm mr-0.5 ${
+                                    tpl.action === 'BUY' ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'
+                                  }`}>
+                                    {tpl.action}
+                                  </span>
+                                )}
+                                <span className="font-medium">{tpl.name}</span>
+                              </button>
+
+                              {/* Action items on hover */}
+                              <div className="flex items-center space-x-0.5 ml-1 opacity-20 group-hover:opacity-100 transition duration-150 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => toggleFavorite(tpl.name)}
+                                  className="p-1 hover:bg-zinc-800 rounded transition cursor-pointer"
+                                  title="Toggle favorite status"
+                                >
+                                  <Star className={`w-2.5 h-2.5 ${isFav ? 'text-amber-400 fill-amber-400' : 'text-zinc-600'}`} />
+                                </button>
+                                {tpl.isCustom && (
+                                  <button
+                                    type="button"
+                                    onClick={() => deleteCustomTemplate(tpl.name)}
+                                    className="p-1 hover:bg-rose-950/30 rounded text-zinc-550 hover:text-rose-450 transition cursor-pointer text-zinc-650"
+                                    title="Delete custom layout"
+                                  >
+                                    <Trash2 className="w-2.5 h-2.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {/* Empty fallback */}
+                {getAllTemplates().filter(tpl => 
+                  tpl.name.toLowerCase().includes(templateSearchQuery.toLowerCase()) ||
+                  tpl.title.toLowerCase().includes(templateSearchQuery.toLowerCase()) ||
+                  tpl.message.toLowerCase().includes(templateSearchQuery.toLowerCase())
+                ).length === 0 && (
+                  <div className="text-center py-6 text-zinc-600 font-mono text-[9px] uppercase tracking-wide">
+                    ⚠️ No compatible speed layout matching "{templateSearchQuery}"
+                  </div>
+                )}
+            </div>
+
+            {/* Replicate previous footer */}
+            <div className="mt-2.5 flex items-center justify-between border-t border-zinc-900/60 pt-2 shrink-0">
+              <span className="text-[7.5px] text-zinc-600 font-mono uppercase">Deploy fast prefilled logs</span>
               <button
                 type="button"
                 onClick={handleDuplicateLast}
-                className="px-2.5 py-1.5 bg-zinc-900 border border-amber-500/10 hover:border-amber-500/30 text-amber-500 hover:text-amber-400 rounded-lg text-[9px] font-mono tracking-wide transition"
+                className="px-2 py-1 bg-zinc-900 hover:bg-zinc-850 border border-amber-500/10 hover:border-amber-500/30 text-amber-500 hover:text-amber-400 rounded text-[8px] font-mono tracking-wide transition flex items-center space-x-1 cursor-pointer"
               >
-                📋 Duplicate Previous
+                <span>📋 REPLICATE PREVIOUS DISPATCH</span>
               </button>
             </div>
           </div>
@@ -1158,36 +2078,6 @@ export default function AdminFeedPanel() {
             </div>
           </div>
 
-          {/* DYNAMIC SMART NLP PARSER CONSOLE */}
-          {activeFormType === 'signal' && (
-            <div className="bg-zinc-950 p-3 rounded-xl border border-emerald-500/10 shadow-sm mb-5 relative block">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[8px] font-mono text-emerald-300 uppercase tracking-widest font-black flex items-center gap-1">
-                  <Sparkles className="w-2.5 h-2.5 text-emerald-400" />
-                  <span>Real-time Rough Text NLP Parser</span>
-                </span>
-                <span className="text-[7.5px] text-zinc-500 italic">E.g. gold sell 2465 sl 2472 tp 2450</span>
-              </div>
-              <div className="relative">
-                <input
-                  type="text"
-                  value={roughText}
-                  onChange={(e) => setRoughText(e.target.value)}
-                  placeholder="Type rough sentence to parse..."
-                  className="w-full bg-black/60 border border-zinc-900 rounded-lg pl-4 pr-16 py-2 text-[10px] text-zinc-100 font-mono outline-none focus:border-emerald-500/50"
-                />
-                {roughText && (
-                  <button
-                    type="button"
-                    onClick={applySmartParserValueAndFocus}
-                    className="absolute right-1 top-1/2 -translate-y-1/2 p-1.5 px-2 bg-emerald-500/20 hover:bg-emerald-500/40 text-emerald-400 text-[8px] font-mono font-black uppercase rounded transition"
-                  >
-                    DEPLOY
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
 
           {/* CORE BROADCAST CONSOLE */}
           <form onSubmit={handlePublish} className="space-y-4 pt-1">
@@ -1240,26 +2130,72 @@ export default function AdminFeedPanel() {
               />
             </div>
 
+            <div>
+              <label htmlFor="term-hashtags" className="block text-[8px] font-bold uppercase tracking-widest text-zinc-550 mb-1 font-mono">
+                Hashtags / Metadata Tags
+              </label>
+              <input
+                id="term-hashtags"
+                type="text"
+                value={hashtags}
+                onChange={(e) => setHashtags(e.target.value)}
+                placeholder="e.g. #Breakout #BullishMomentum #TradePool"
+                className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-zinc-100 placeholder-zinc-700 outline-none focus:border-emerald-500/50 transition duration-150 font-mono"
+              />
+            </div>
+
             {/* SIGNAL FORM CONTROLS */}
             {activeFormType === 'signal' && (
               <div className="bg-zinc-900/30 border border-zinc-900 rounded-xl p-4 space-y-3.5 relative">
-                <div className="flex items-center justify-between border-b border-zinc-950 pb-2 mb-1">
-                  <span className="text-[9px] font-black uppercase tracking-wider text-emerald-400 font-mono">TRADING PARAMETERS</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-950 pb-2.5 mb-1.5">
+                  <div className="flex items-center space-x-2">
+                    <span className="text-[9px] font-black uppercase tracking-wider text-emerald-400 font-mono">TRADING PARAMETERS</span>
+                    {isTrackingLive ? (
+                      <button 
+                        type="button" 
+                        onClick={() => setIsTrackingLive(false)}
+                        className="text-[8px] font-mono bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded-full flex items-center space-x-1 transition-colors uppercase cursor-pointer"
+                        title="Draft inputs are auto-updating to live ticks. Click to lock/stop tracking."
+                      >
+                        <span className="w-1 h-1 rounded-full bg-emerald-400 animate-ping" />
+                        <span className="font-bold">LIVE TRACK</span>
+                      </button>
+                    ) : (
+                      <button 
+                        type="button" 
+                        onClick={() => {
+                          setIsTrackingLive(true);
+                          const config = getPairConfig(pair);
+                          const livePriceVal = livePrices[pair] || config.defaultPrice;
+                          setEntry(livePriceVal.toFixed(config.decimals));
+                          generateSmartTpSl(pair, action, livePriceVal);
+                          playNotificationSound('success');
+                        }}
+                        className="text-[8px] font-mono bg-zinc-950 hover:bg-zinc-900 text-zinc-400 border border-zinc-800 hover:border-zinc-700 px-2.5 py-0.5 rounded-full flex items-center space-x-1 transition-all uppercase cursor-pointer"
+                        title="Click to resume real-time price tracking & auto-calculating TP/SL targets."
+                      >
+                        <span className="w-1 h-1 rounded-full bg-zinc-500" style={{ backgroundColor: '#4b5563' }} />
+                        <span>TRACK LIVE</span>
+                      </button>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
-                      const livePriceVal = livePrices[pair] || PAIR_CONFIGS[pair].defaultPrice;
-                      const formattedPrice = livePriceVal.toFixed(PAIR_CONFIGS[pair].decimals);
+                      const config = getPairConfig(pair);
+                      const livePriceVal = livePrices[pair] || config.defaultPrice;
+                      const formattedPrice = livePriceVal.toFixed(config.decimals);
                       setEntry(formattedPrice);
                       generateSmartTpSl(pair, action, livePriceVal);
+                      setIsTrackingLive(true);
                       playNotificationSound('beep');
                     }}
-                    className="text-[8.5px] text-zinc-400 hover:text-emerald-400 bg-zinc-950/60 hover:bg-emerald-500/10 px-2 py-0.5 border border-zinc-850 hover:border-emerald-500/20 rounded transition flex items-center space-x-1 font-mono cursor-pointer"
-                    title="Click to copy Live Tick value into Entry field"
+                    className="text-[8.5px] text-zinc-300 hover:text-emerald-400 bg-zinc-950 hover:bg-emerald-500/10 px-2 py-0.5 border border-zinc-850 hover:border-emerald-500/20 rounded transition flex items-center space-x-1 font-mono cursor-pointer"
+                    title="Force sync latest live tick price now"
                   >
-                    <span>LIVE TICK:</span>
-                    <span className="text-emerald-400 font-bold animate-pulse">{(livePrices[pair] || PAIR_CONFIGS[pair].defaultPrice).toFixed(PAIR_CONFIGS[pair].decimals)}</span>
-                    <span className="text-[8px] text-zinc-600">(Set Entry)</span>
+                    <span>TICK:</span>
+                    <span className="text-emerald-400 font-bold animate-pulse">{(livePrices[pair] || getPairConfig(pair).defaultPrice).toFixed(getPairConfig(pair).decimals)}</span>
+                    <span className="text-[7.5px] text-zinc-500 uppercase">(Sync)</span>
                   </button>
                 </div>
                 
@@ -1323,7 +2259,10 @@ export default function AdminFeedPanel() {
                       required
                       type="text"
                       value={entry}
-                      onChange={(e) => setEntry(e.target.value)}
+                      onChange={(e) => {
+                        setEntry(e.target.value);
+                        setIsTrackingLive(false);
+                      }}
                       onKeyDown={(e) => handleNextFocus(e, 'term-tp')}
                       placeholder="Price Spot"
                       className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2 text-xs text-white outline-none focus:border-emerald-400 font-mono"
@@ -1337,7 +2276,10 @@ export default function AdminFeedPanel() {
                       required
                       type="text"
                       value={tp}
-                      onChange={(e) => setTp(e.target.value)}
+                      onChange={(e) => {
+                        setTp(e.target.value);
+                        setIsTrackingLive(false);
+                      }}
                       onKeyDown={(e) => handleNextFocus(e, 'term-sl')}
                       placeholder="Limit Target"
                       className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2 text-xs text-emerald-400 outline-none focus:border-emerald-400 font-mono"
@@ -1351,7 +2293,10 @@ export default function AdminFeedPanel() {
                       required
                       type="text"
                       value={sl}
-                      onChange={(e) => setSl(e.target.value)}
+                      onChange={(e) => {
+                        setSl(e.target.value);
+                        setIsTrackingLive(false);
+                      }}
                       onKeyDown={(e) => handleNextFocus(e, 'term-note')}
                       placeholder="Stop Loss"
                       className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2 text-xs text-rose-500 outline-none focus:border-emerald-400 font-mono"
@@ -1359,229 +2304,204 @@ export default function AdminFeedPanel() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3.5">
+                {/* Risk Level selection and Metric readout (simplified) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mt-1.5">
                   <div>
-                    <label className="block text-[8px] font-bold text-zinc-500 mb-1 font-mono uppercase">Risk Level / Exposure</label>
-                    <select
-                      value={risk}
-                      onChange={(e) => setRisk(e.target.value)}
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-2 text-xs text-white outline-none focus:border-emerald-400"
-                    >
-                      <option value="Low">Low Risk (85%+ Accuracy)</option>
-                      <option value="Medium">Medium Risk (75%+ Accuracy)</option>
-                      <option value="High">High Risk (65%+ Accuracy)</option>
-                      <option value="Extreme">Extreme Volatility</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[8px] font-bold text-zinc-500 mb-1 font-mono uppercase">Tactical Optional Comment</label>
-                    <input
-                      id="term-note"
-                      type="text"
-                      value={signalNote}
-                      onChange={(e) => setSignalNote(e.target.value)}
-                      onKeyDown={(e) => handleNextFocus(e, 'term-publish-btn')}
-                      placeholder="E.g. Risk 1% of equity lot size"
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-zinc-300 outline-none focus:border-emerald-400"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 mt-2 bg-black/50 p-2.5 border border-zinc-950 rounded-lg text-center font-mono">
-                  <div>
-                    <span className="block text-[7.5px] font-mono text-zinc-500 uppercase">RISK : REWARD WEIGHT</span>
-                    <span className="text-[11px] font-mono font-bold text-emerald-400">{currentRR}</span>
-                  </div>
-                  <div>
-                    <span className="block text-[7.5px] font-mono text-zinc-500 uppercase">CALCULATED CONFIDENCE</span>
-                    <span className="text-[11px] font-mono font-bold text-emerald-400">{currentConfidence}</span>
-                  </div>
-                </div>
-
-                {/* Optional Chart Upload for Signal */}
-                <div className="border-t border-zinc-950 pt-3.5 space-y-2">
-                  <span className="block text-[8px] font-bold text-zinc-500 mb-1 font-mono uppercase">
-                    Attach Technical Chart Snapshot (Optional)
-                  </span>
-                  
-                  {imagePreview ? (
-                    <div className="relative rounded-xl overflow-hidden aspect-video border border-zinc-800 bg-black/60 max-h-[160px]">
-                      <img src={imagePreview} className="w-full h-full object-cover" alt="Technical chart preview" referrerPolicy="no-referrer" />
-                      <button
-                        type="button"
-                        onClick={() => { setImageFile(null); setImagePreview(null); }}
-                        className="absolute right-2 top-2 p-1.5 bg-black/80 hover:bg-rose-600 rounded-full text-zinc-400 hover:text-white transition"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
+                    <label className="block text-[8px] font-bold text-zinc-500 mb-1.5 font-mono uppercase">Risk Level</label>
+                    <div className="grid grid-cols-3 gap-1 bg-black/40 p-0.5 rounded-lg border border-zinc-800">
+                      {(['L', 'M', 'H'] as const).map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => setRisk(r)}
+                          className={`py-1.5 rounded-md text-[10px] font-mono font-bold uppercase transition ${
+                            risk === r
+                              ? r === 'L'
+                                ? 'bg-emerald-500 text-black font-black'
+                                : r === 'M'
+                                ? 'bg-amber-500 text-black font-black'
+                                : 'bg-red-500 text-black'
+                              : 'text-zinc-500 hover:text-zinc-300'
+                          }`}
+                        >
+                          {r} {r === 'L' ? '(Low)' : r === 'M' ? '(Med)' : '(High)'}
+                        </button>
+                      ))}
                     </div>
-                  ) : (
-                    <div
-                      onClick={() => fileInputRef.current?.click()}
-                      onDragOver={(e) => { e.preventDefault(); }}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-                          const file = e.dataTransfer.files[0];
-                          setImageFile(file);
-                          const reader = new FileReader();
-                          reader.onload = () => setImagePreview(reader.result as string);
-                          reader.readAsDataURL(file);
-                        }
-                      }}
-                      className="w-full flex flex-col items-center justify-center p-5 border border-dashed border-zinc-800 hover:border-emerald-500/40 hover:bg-emerald-500/5 rounded-xl cursor-pointer transition gap-1.5 bg-black/20"
-                    >
-                      <Upload className="w-4 h-4 text-emerald-500 animate-pulse" />
-                      <span className="text-[9px] font-mono font-bold text-zinc-400 uppercase tracking-widest">DRAG & DROP CHART HERE</span>
-                      <span className="text-[8px] text-zinc-600 font-mono uppercase">Or click to browse file system</span>
-                    </div>
-                  )}
+                  </div>
 
-                  {uploadProgress !== null && (
-                    <div className="w-full bg-zinc-950 rounded-full h-1 overflow-hidden mt-1 relative">
-                      <div className="bg-emerald-500 h-full transition-all" style={{ width: `${uploadProgress}%` }} />
-                    </div>
-                  )}
+                  <div className="bg-black/40 p-2.5 border border-zinc-950 rounded-lg flex flex-col justify-center items-center font-mono">
+                    <span className="block text-[7.5px] font-mono text-zinc-500 uppercase tracking-widest">RISK : REWARD WEIGHT</span>
+                    <span className="text-xs font-mono font-bold text-emerald-400 mt-1">{currentRR}</span>
+                  </div>
                 </div>
               </div>
             )}
 
-            {/* VISION IMAGE / UPLOAD SECTION */}
-            {activeFormType === 'image' && (
-              <div className="bg-zinc-900/30 border border-zinc-900 rounded-xl p-4 space-y-3.5 relative">
-                <div className="flex items-center justify-between border-b border-zinc-905 pb-2 mb-1">
-                  <span className="text-[9px] font-black uppercase tracking-wider text-blue-500 font-mono">AI VISION INTERROGATOR</span>
-                  <span className="text-[8px] font-mono bg-blue-500/10 text-blue-400 px-2 py-0.5 rounded-full">Gemini Vector</span>
-                </div>
-                
-                {imagePreview ? (
-                  <div className="relative rounded-xl overflow-hidden aspect-video border border-zinc-800 bg-black/60">
-                    <img src={imagePreview} className="w-full h-full object-cover" alt="Technical chart preset" referrerPolicy="no-referrer" />
-                    <button
-                      type="button"
-                      onClick={() => { setImageFile(null); setImagePreview(null); }}
-                      className="absolute right-2.5 top-2.5 p-1.5 bg-black/80 hover:bg-rose-600 rounded-full text-zinc-400 hover:text-white transition"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                    
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/40 to-transparent p-3 flex justify-center">
-                      <button
-                        type="button"
-                        disabled={isAiScanning}
-                        onClick={handleGeminiOcrAnalysis}
-                        className="p-2 px-4 bg-emerald-500 hover:bg-emerald-400 text-black font-mono text-[9px] font-black uppercase tracking-widest rounded-lg transition shadow-xl shadow-emerald-500/20 flex items-center space-x-1.5"
-                      >
-                        {isAiScanning ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            <span>SCANNING MULTI-MODAL PIXELS...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Sparkles className="w-3.5 h-3.5 fill-current" />
-                            <span>🧠 AI SCAN CHART & EXTRACT</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div
-                    onClick={() => fileInputRef.current?.click()}
-                    onDragOver={(e) => { e.preventDefault(); }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-                        const file = e.dataTransfer.files[0];
-                        setImageFile(file);
-                        const reader = new FileReader();
-                        reader.onload = () => setImagePreview(reader.result as string);
-                        reader.readAsDataURL(file);
-                      }
-                    }}
-                    className="flex flex-col items-center justify-center p-8 border border-dashed border-zinc-800 hover:border-blue-500 hover:bg-blue-500/5 rounded-xl cursor-pointer transition gap-2 bg-black/40"
+            {/* Unified technical chart upload (Optional) for both Signal and Level postings */}
+            <div className="bg-zinc-950/40 p-4 rounded-xl border border-zinc-900 space-y-2">
+              <span className="block text-[8px] font-bold text-zinc-500 mb-1 font-mono uppercase">
+                Attach Technical Chart Snapshot (Optional)
+              </span>
+              
+              {imagePreview ? (
+                <div className="relative rounded-xl overflow-hidden aspect-video border border-zinc-805 bg-black/60 max-h-[160px]">
+                  <img src={imagePreview} className="w-full h-full object-cover" alt="Technical chart preview" referrerPolicy="no-referrer" />
+                  <button
+                    type="button"
+                    onClick={() => { setImageFile(null); setImagePreview(null); setUploadedUrl(''); }}
+                    className="absolute right-2 top-2 p-1.5 bg-black/80 hover:bg-rose-600 rounded-full text-zinc-400 hover:text-white transition"
                   >
-                    <Upload className="w-7 h-7 text-blue-500 animate-pulse" />
-                    <span className="text-[10px] font-mono font-black text-zinc-300 uppercase tracking-widest">DRAG AND DROP CHART HERE</span>
-                    <span className="text-[8px] text-zinc-600 font-mono uppercase">Or click to browse standard images</span>
-                  </div>
-                )}
-
-                {ocrError && (
-                  <div className="p-2 bg-yellow-500/5 border border-yellow-500/10 rounded-lg text-[10px] text-zinc-300 font-mono text-center">
-                    ⚠️ {ocrError}
-                  </div>
-                )}
-
-                {uploadProgress !== null && (
-                  <div className="w-full bg-zinc-950 rounded-full h-1 overflow-hidden mt-1 relative">
-                    <div className="bg-blue-500 h-full transition-all" style={{ width: `${uploadProgress}%` }} />
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Pinned & Premium post togglers */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="flex items-center justify-between p-3.5 bg-zinc-950 border border-zinc-900 rounded-xl">
-                <div className="flex items-center space-x-2">
-                  <Pin className="w-3.5 h-3.5 text-zinc-400" />
-                  <span className="text-[10px] font-mono font-black uppercase tracking-wider text-zinc-400">PIN TO GLOW ROW</span>
+                    <X className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-                <input
-                  type="checkbox"
-                  checked={pinned}
-                  onChange={(e) => setPinned(e.target.checked)}
-                  className="w-4 h-4 accent-emerald-500 cursor-pointer rounded bg-zinc-900 border-zinc-800 shrink-0"
-                />
+              ) : (
+                <div
+                  onClick={() => fileInputRef.current?.click()}
+                  onDragOver={(e) => { e.preventDefault(); }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                      const file = e.dataTransfer.files[0];
+                      setImageFile(file);
+                      const reader = new FileReader();
+                      reader.onload = () => setImagePreview(reader.result as string);
+                      reader.readAsDataURL(file);
+                    }
+                  }}
+                  className="w-full flex flex-col items-center justify-center p-5 border border-dashed border-zinc-800 hover:border-emerald-500/40 hover:bg-emerald-500/5 rounded-xl cursor-pointer transition gap-1.5 bg-black/20"
+                >
+                  <Upload className="w-4 h-4 text-emerald-500 animate-pulse" />
+                  <span className="text-[9px] font-mono font-bold text-zinc-400 uppercase tracking-widest">DRAG & DROP CHART HERE</span>
+                  <span className="text-[8px] text-zinc-655 font-mono uppercase">Or click to browse file system</span>
+                </div>
+              )}
+
+              {uploadProgress !== null && (
+                <div className="w-full bg-zinc-950 rounded-full h-1 overflow-hidden mt-1 relative">
+                  <div className="bg-emerald-500 h-full transition-all" style={{ width: `${uploadProgress}%` }} />
+                </div>
+              )}
+            </div>
+
+            {/* Timeframe & Subscription restriction toggles */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="app-timeframe-selector flex items-center justify-between p-3 bg-zinc-950 border border-zinc-900 rounded-xl">
+                <div className="flex flex-col text-left">
+                  <span className="text-[10px] font-mono font-black uppercase tracking-wider text-zinc-400">Signal Horizon</span>
+                  <span className="text-[7px] font-mono uppercase text-zinc-500 tracking-tight leading-tight">Auto-freshen daily logs</span>
+                </div>
+                <select
+                  value={timeframe}
+                  onChange={(e) => setTimeframe(e.target.value as any)}
+                  className="bg-black text-white border border-zinc-800 rounded px-2.5 py-1 text-xs outline-none focus:border-emerald-500 font-mono cursor-pointer"
+                >
+                  <option value="daily">☀️ Daily</option>
+                  <option value="weekly">📅 Weekly</option>
+                  <option value="monthly">🌕 Monthly</option>
+                </select>
               </div>
 
-              <div className="flex items-center justify-between p-3.5 bg-zinc-950 border border-zinc-900 rounded-xl">
-                <div className="flex items-center space-x-2">
-                  <Lock className="w-3.5 h-3.5 text-amber-500" />
-                  <span className="text-[10px] font-mono font-black uppercase tracking-wider text-zinc-400">MARK AS PREMIUM 🔒</span>
+              <div className="app-premium-restriction-toggle flex items-center justify-between p-3 bg-zinc-950 border border-zinc-900 rounded-xl">
+                <div className="flex flex-col text-left">
+                  <span className="text-[10px] font-mono font-black uppercase tracking-wider text-amber-400">VIP Subscription</span>
+                  <span className="text-[7px] font-mono uppercase text-zinc-500 tracking-tight leading-tight">Restricts to premium list</span>
                 </div>
                 <input
                   type="checkbox"
                   checked={isPremium}
                   onChange={(e) => setIsPremium(e.target.checked)}
-                  className="w-4 h-4 accent-amber-500 cursor-pointer rounded bg-zinc-900 border-zinc-805 shrink-0"
+                  className="w-4 h-4 accent-amber-500 cursor-pointer rounded bg-zinc-900 border-zinc-800 shrink-0"
+                />
+              </div>
+            </div>
+
+            {/* Pinned post, Telegram togglers */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="flex items-center justify-between p-3.5 bg-zinc-950 border border-zinc-900 rounded-xl min-w-0">
+                <div className="flex items-center space-x-2 min-w-0">
+                  <Pin className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <span className="text-[9px] font-mono font-black uppercase tracking-wider text-zinc-400 truncate">PIN TO GLOW ROW</span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={pinned}
+                  onChange={(e) => setPinned(e.target.checked)}
+                  className="w-4 h-4 accent-emerald-500 cursor-pointer rounded bg-zinc-900 border-zinc-800 shrink-0 ml-2"
+                />
+              </div>
+
+              <div className="flex items-center justify-between p-3.5 bg-zinc-950 border border-zinc-900 rounded-xl min-w-0">
+                <div className="flex items-center space-x-2 overflow-hidden min-w-0">
+                  <Radio className={`w-3.5 h-3.5 shrink-0 ${sendToTelegram ? 'text-emerald-400 animate-pulse' : 'text-zinc-500'}`} />
+                  <div className="flex flex-col text-left min-w-0">
+                    <span className="text-[9px] font-mono font-black uppercase tracking-wider text-zinc-400 truncate">DISPATCH TELEGRAM</span>
+                    {!telegramConfig?.botToken ? (
+                      <span className="text-[7px] font-mono uppercase text-amber-500 font-bold">Unconfigured</span>
+                    ) : (
+                      <span className="text-[7px] font-mono uppercase text-emerald-500 font-bold">Ready</span>
+                    )}
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={sendToTelegram}
+                  onChange={(e) => {
+                    if (!telegramConfig?.botToken || !telegramConfig?.chatId) {
+                      triggerFeedback("Telegram is unconfigured. Please configure a valid Bot Token and Chat ID under the Settings tab first!", "alert");
+                      return;
+                    }
+                    setSendToTelegram(e.target.checked);
+                  }}
+                  className="w-4 h-4 accent-emerald-500 cursor-pointer rounded bg-zinc-900 border-zinc-800 shrink-0 ml-2"
                 />
               </div>
             </div>
 
             {/* Submit / Action button */}
-            <div className="flex gap-2 pt-1 pb-1">
-              <button
-                id="term-publish-btn"
-                type="submit"
-                disabled={isPublishing}
-                className="flex-grow bg-emerald-400 text-black hover:bg-emerald-350 hover:shadow-[0_0_15px_rgba(52,211,153,0.15)] py-2.5 rounded-lg text-[10px] font-bold font-mono uppercase tracking-wider transition duration-150 flex items-center justify-center space-x-1.5"
-              >
-                {isPublishing ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>BROADCASTING PULSE ROUTE...</span>
-                  </>
-                ) : (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-black" />
-                    <span>{editingId ? 'SAVE CORRECTIONS' : 'BROADCAST LIVE SIGNAL'}</span>
-                  </>
-                )}
-              </button>
-
-              {editingId && (
+            <div className="flex flex-col gap-2.5 pt-1 pb-1">
+              {!editingId && (
                 <button
                   type="button"
-                  onClick={resetForm}
-                  className="px-3 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg text-zinc-400 text-xs font-mono uppercase tracking-widest transition"
+                  disabled={isPublishing}
+                  onClick={handleBroadcastEverywhere}
+                  className="w-full bg-gradient-to-r from-purple-600 via-indigo-600 to-emerald-600 text-white hover:brightness-110 disabled:opacity-50 py-3 rounded-lg text-[10px] font-black font-mono uppercase tracking-widest transition duration-155 flex items-center justify-center space-x-2 shadow-[0_0_15px_rgba(139,92,246,0.35)] select-none border border-purple-500/30 cursor-pointer animate-pulse hover:animate-none"
                 >
-                  Clear
+                  <Radio className="w-4 h-4 text-white shrink-0 animate-pulse" />
+                  <span>🚀 BROADCAST EVERYWHERE (2 CHANNELS)</span>
                 </button>
               )}
+
+              <div className="flex gap-2 w-full">
+                <button
+                  id="term-publish-btn"
+                  type="submit"
+                  disabled={isPublishing}
+                  className="flex-grow bg-emerald-400 text-black hover:bg-emerald-350 hover:shadow-[0_0_15px_rgba(52,211,153,0.15)] py-2.5 rounded-lg text-[10px] font-bold font-mono uppercase tracking-wider transition duration-150 flex items-center justify-center space-x-1.5 cursor-pointer"
+                >
+                  {isPublishing ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>BROADCASTING PULSE ROUTE...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-black" />
+                      <span>{editingId ? 'SAVE CORRECTIONS' : 'BROADCAST TO SELECTED CHANNELS'}</span>
+                    </>
+                  )}
+                </button>
+
+                {editingId && (
+                  <button
+                    type="button"
+                    onClick={resetForm}
+                    className="px-3 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg text-zinc-400 text-xs font-mono uppercase tracking-widest transition cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
             </div>
           </form>
         </div>
@@ -1629,8 +2549,9 @@ export default function AdminFeedPanel() {
               <button
                 type="button"
                 onClick={() => {
-                  const livePriceVal = livePrices[pair] || PAIR_CONFIGS[pair].defaultPrice;
-                  const formattedPrice = livePriceVal.toFixed(PAIR_CONFIGS[pair].decimals);
+                  const config = getPairConfig(pair);
+                  const livePriceVal = livePrices[pair] || config.defaultPrice;
+                  const formattedPrice = livePriceVal.toFixed(config.decimals);
                   setEntry(formattedPrice);
                   generateSmartTpSl(pair, action, livePriceVal);
                   playNotificationSound('success');
@@ -1649,8 +2570,50 @@ export default function AdminFeedPanel() {
 
       </div>
 
-      {/* RIGHT SIDE: LIVE BROADCASTS ARHIVES MANAGEMENT (STREAM HISTORIES) */}
-      <div className="xl:col-span-7 flex flex-col gap-6">
+      {/* RIGHT SIDE: LIVE BROADCASTS ARHIVES MANAGEMENT (STREAM HISTORIES) - Sliding Drawer Panel */}
+      <AnimatePresence>
+        {showPostsDrawer && (
+          <div className="fixed inset-0 z-[150] flex justify-end">
+            {/* Backdrop */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setShowPostsDrawer(false)}
+              className="absolute inset-0 bg-black/80 backdrop-blur-md cursor-pointer"
+            />
+
+            {/* Slide-out drawer body */}
+            <motion.div
+              initial={{ x: '100vw' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100vw' }}
+              transition={{ type: 'spring', damping: 28, stiffness: 220 }}
+              className="relative w-full max-w-[95%] sm:max-w-3xl h-full bg-zinc-950 border-l border-zinc-900 shadow-2xl flex flex-col z-[151] overflow-hidden text-white font-sans"
+            >
+              {/* Drawer Header */}
+              <div className="p-4 sm:p-5 border-b border-zinc-900 bg-zinc-950 flex items-center justify-between shadow-md flex-shrink-0">
+                <div className="flex items-center space-x-2.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.5)]" />
+                  <div>
+                    <h3 className="font-display font-black text-white uppercase italic tracking-wider text-xs sm:text-sm leading-tight col-span-1 border-transparent outline-none">Published Setups Ledger</h3>
+                    <p className="text-[9px] text-zinc-500 font-mono uppercase tracking-[0.12em] leading-none mt-1">Consolidated Broadcast Archive ({totalItems} records)</p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowPostsDrawer(false)}
+                  className="px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-rose-450 font-mono text-[9.5px] font-black uppercase tracking-wider rounded-xl transition cursor-pointer flex items-center gap-1.5"
+                  title="Close Drawer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>CLOSE</span>
+                </button>
+              </div>
+
+              {/* Scrollable Drawer Container */}
+              <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6 custom-scrollbar bg-black/25">
         
         {/* Statistics & Filter Row */}
         <div className="bg-zinc-950 border border-zinc-900 rounded-2xl p-6 shadow-xl space-y-4">
@@ -1667,7 +2630,7 @@ export default function AdminFeedPanel() {
           </div>
 
           {/* Filtering Workspace Multi-select box */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5 pt-1">
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-2.5 pt-1">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500" />
               <input
@@ -1711,6 +2674,17 @@ export default function AdminFeedPanel() {
               <option value="PENDING">🕒 Pending</option>
               <option value="WIN">🟢 WIN Matches</option>
               <option value="LOSS">🔴 LOSS Matches</option>
+            </select>
+
+            <select
+              value={filterTimeframe}
+              onChange={(e) => setFilterTimeframe(e.target.value)}
+              className="bg-black/60 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-300 outline-none focus:border-emerald-500/40 font-mono"
+            >
+              <option value="all">All Horizons</option>
+              <option value="daily">☀️ Daily</option>
+              <option value="weekly">📅 Weekly</option>
+              <option value="monthly">🌕 Monthly</option>
             </select>
           </div>
         </div>
@@ -1833,8 +2807,41 @@ export default function AdminFeedPanel() {
             <p className="text-[11px] text-zinc-600 max-w-xs mx-auto mt-1 font-sans">Deploy a setup from the workbench to pop native data.</p>
           </div>
         ) : (
-          <div className="space-y-4">
-            {filteredMessages.map((msg) => {
+          <>
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-900 mb-4 flex-wrap gap-2 font-mono">
+              <div className="flex items-center space-x-2">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="text-[10px] uppercase text-zinc-400 font-bold tracking-wider">LIVE REPOSITORY TRANSMISSIONS ({filteredMessages.length} total)</span>
+              </div>
+              
+              <div className="flex bg-zinc-950 p-0.5 rounded-lg border border-zinc-900 text-[9px] uppercase tracking-wider font-bold">
+                <button
+                  type="button"
+                  onClick={() => setViewDensity('cozy')}
+                  className={`px-2.5 py-1 rounded transition-all duration-150 cursor-pointer ${
+                    viewDensity === 'cozy'
+                      ? 'bg-zinc-800 text-white font-black'
+                      : 'text-zinc-500 hover:text-zinc-300'
+                  }`}
+                >
+                  💎 Cozy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewDensity('compact')}
+                  className={`px-2.5 py-1 rounded transition-all duration-150 cursor-pointer ${
+                    viewDensity === 'compact'
+                      ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/10 font-bold'
+                      : 'text-zinc-500 hover:text-zinc-300'
+                  }`}
+                >
+                  ⚡ Compact
+                </button>
+              </div>
+            </div>
+
+            <div className={viewDensity === 'compact' ? "space-y-3" : "space-y-4"}>
+              {paginatedMessages.map((msg) => {
               const isPinned = !!msg.pinned;
               const hasSignal = msg.type === 'signal' && msg.signalData;
               const currentStatus = msg.signalData?.status || 'PENDING';
@@ -1846,6 +2853,7 @@ export default function AdminFeedPanel() {
                 msg.signalData!.tp, 
                 msg.signalData!.sl, 
                 msg.signalData!.riskReward || '1:2.0',
+                msg.signalData!.risk || 'M',
                 msg.signalData!.note
               ) : '';
 
@@ -1870,7 +2878,9 @@ export default function AdminFeedPanel() {
               return (
                 <div 
                   key={msg.id}
-                  className={`p-6 bg-zinc-950 hover:bg-black border transition-all duration-200 rounded-2xl relative shadow-md overflow-hidden ${
+                  className={`bg-zinc-950 hover:bg-black border transition-all duration-200 relative shadow-md overflow-hidden ${
+                    viewDensity === 'compact' ? 'p-4 rounded-xl' : 'p-6 rounded-2xl'
+                  } ${
                     isPinned ? 'border-amber-400/40 shadow-[0_0_15px_rgba(251,191,36,0.02)]' : 'border-zinc-900'
                   }`}
                 >
@@ -1914,53 +2924,70 @@ export default function AdminFeedPanel() {
                         {msg.message}
                       </p>
 
+                      {msg.hashtags && (
+                        <div className="flex flex-wrap gap-1 mt-1.5 overflow-hidden select-none">
+                          {msg.hashtags.split(/\s+/).filter(Boolean).map((tag, idx) => (
+                            <span 
+                              key={idx} 
+                              className="text-[8.5px] font-mono text-emerald-400 bg-emerald-500/5 hover:bg-emerald-500/10 border border-emerald-500/15 py-0.5 px-2 rounded-md transition duration-150 uppercase tracking-tight"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
                       {/* Display Signal Stats Block */}
                       {hasSignal && (
-                        <div className="space-y-3 pt-1">
-                          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 bg-black border border-zinc-900 p-3 rounded-xl text-[9.5px] font-mono">
-                            <div className="text-center p-1 border-r border-zinc-900/60">
-                              <div className="text-zinc-500 uppercase text-[7.5px]">PAIR</div>
+                        <div className={viewDensity === 'compact' ? "space-y-2 pt-0.5" : "space-y-3 pt-1"}>
+                          <div className={`grid grid-cols-2 sm:grid-cols-5 bg-black border border-zinc-900 font-mono ${
+                            viewDensity === 'compact' ? 'gap-1.5 p-2 rounded-lg text-[8.5px]' : 'gap-2 p-3 rounded-xl text-[9.5px]'
+                          }`}>
+                            <div className="text-center p-0.5 border-r border-zinc-900/60">
+                              <div className="text-zinc-500 uppercase text-[7px]">PAIR</div>
                               <div className="font-extrabold text-white mt-0.5">{msg.signalData!.pair}</div>
                             </div>
-                            <div className="text-center p-1 border-r border-zinc-900/60">
-                              <div className="text-zinc-500 uppercase text-[7.5px]">TACTIC</div>
+                            <div className="text-center p-0.5 border-r border-zinc-900/60">
+                              <div className="text-zinc-500 uppercase text-[7px]">TACTIC</div>
                               <div className={`font-black uppercase mt-0.5 ${msg.signalData!.action === 'BUY' ? 'text-emerald-400' : 'text-rose-500'}`}>
                                 {msg.signalData!.action}
                               </div>
                             </div>
-                            <div className="text-center p-1 border-r border-zinc-900/60">
-                              <div className="text-zinc-500 uppercase text-[7.5px]">ENTRY POINT</div>
+                            <div className="text-center p-0.5 border-r border-zinc-900/60">
+                              <div className="text-zinc-500 uppercase text-[7px]">ENTRY POINT</div>
                               <div className="font-semibold text-white mt-0.5">{msg.signalData!.entry}</div>
                             </div>
-                            <div className="text-center p-1 border-r border-zinc-900/60">
-                              <div className="text-zinc-500 uppercase text-[7.5px]">TARGET TP</div>
+                            <div className="text-center p-0.5 border-r border-zinc-900/60">
+                              <div className="text-zinc-500 uppercase text-[7px]">TARGET TP</div>
                               <div className="font-bold text-emerald-400 mt-0.5">{msg.signalData!.tp}</div>
                             </div>
-                            <div className="text-center p-1 col-span-2 sm:col-span-1">
-                              <div className="text-zinc-500 uppercase text-[7.5px]">STOP LOSS</div>
+                            <div className="text-center p-0.5 col-span-2 sm:col-span-1">
+                              <div className="text-zinc-500 uppercase text-[7px]">STOP LOSS</div>
                               <div className="font-bold text-rose-500 mt-0.5">{msg.signalData!.sl}</div>
                             </div>
                           </div>
 
                           {/* Risk reward details */}
-                          <div className="flex flex-wrap items-center gap-4 text-[9px] font-mono text-zinc-500">
+                          <div className="flex flex-wrap items-center gap-3 text-[9px] font-mono text-zinc-500">
                             <div>EXPOSURE: <span className="text-white font-bold">{msg.signalData!.risk}</span></div>
                             <div>RISK RATIO: <span className="text-emerald-400 font-bold">{msg.signalData!.riskReward || '1:2.0'}</span></div>
                             <div>CONFIDENCE: <span className="text-emerald-400 font-bold">{msg.signalData!.confidence || '88%'}</span></div>
                             {msg.signalData!.note && (
-                              <div className="w-full text-zinc-500 italic mt-0.5 bg-black/40 p-2 rounded border border-zinc-900/40">
+                              <div className={`w-full text-zinc-500 italic mt-0.5 bg-black/40 p-1.5 rounded border border-zinc-900/40 text-[9.5px]`}>
                                 💡 Note: {msg.signalData!.note}
                               </div>
                             )}
                           </div>
                           
                           {/* DYNAMIC WIN / LOSS STATUS CONTROL TRIGGERS */}
-                          <div className="flex items-center gap-2 pt-2 border-t border-zinc-900">
+                          <div className={`flex items-center gap-2 pt-2 border-t border-zinc-900 ${viewDensity === 'compact' ? 'mt-1.5' : ''}`}>
                             <span className="text-[8.5px] font-mono uppercase text-zinc-500">SET OUTCOME:</span>
                             
                             <button
                               onClick={() => handleUpdateSignalStatus(msg.id, 'PENDING')}
-                              className={`px-3 py-1 text-[9px] font-mono rounded uppercase tracking-wider transition ${
+                              className={`text-[9px] font-mono rounded uppercase tracking-wider transition cursor-pointer ${
+                                viewDensity === 'compact' ? 'px-2 py-0.5' : 'px-3 py-1'
+                              } ${
                                 currentStatus === 'PENDING'
                                   ? 'bg-zinc-800 text-white font-bold border border-zinc-700'
                                   : 'bg-zinc-900/40 text-zinc-500 hover:text-zinc-300'
@@ -1971,7 +2998,9 @@ export default function AdminFeedPanel() {
 
                             <button
                               onClick={() => handleUpdateSignalStatus(msg.id, 'WIN')}
-                              className={`px-3 py-1 text-[9px] font-mono rounded uppercase tracking-wider transition flex items-center space-x-1 ${
+                              className={`text-[9px] font-mono rounded uppercase tracking-wider transition flex items-center space-x-1 cursor-pointer ${
+                                viewDensity === 'compact' ? 'px-2 py-0.5' : 'px-3 py-1'
+                              } ${
                                 currentStatus === 'WIN'
                                   ? 'bg-emerald-500/10 text-emerald-400 font-bold border border-emerald-500/35 shadow-sm shadow-emerald-500/10'
                                   : 'bg-zinc-900/40 text-zinc-500 hover:text-emerald-400'
@@ -1983,7 +3012,9 @@ export default function AdminFeedPanel() {
 
                             <button
                               onClick={() => handleUpdateSignalStatus(msg.id, 'LOSS')}
-                              className={`px-3 py-1 text-[9px] font-mono rounded uppercase tracking-wider transition flex items-center space-x-1 ${
+                              className={`text-[9px] font-mono rounded uppercase tracking-wider transition flex items-center space-x-1 cursor-pointer ${
+                                viewDensity === 'compact' ? 'px-2 py-0.5' : 'px-3 py-1'
+                              } ${
                                 currentStatus === 'LOSS'
                                   ? 'bg-rose-500/10 text-rose-500 font-bold border border-rose-500/35 shadow-sm shadow-rose-500/10'
                                   : 'bg-zinc-900/40 text-zinc-500 hover:text-rose-400'
@@ -1995,7 +3026,7 @@ export default function AdminFeedPanel() {
                           </div>
 
                           {/* MULTI_FORMAT RAPID COPY CHANNELS */}
-                          <div className="bg-black/40 border border-zinc-900 p-3 rounded-xl mt-3 space-y-2">
+                          <div className={`bg-black/40 border border-zinc-900 rounded-xl mt-3 ${viewDensity === 'compact' ? 'p-2 space-y-1' : 'p-3 space-y-2'}`}>
                             <span className="block text-[8px] font-mono text-zinc-500 uppercase tracking-widest font-black">
                               Rapid Copy Channels
                             </span>
@@ -2003,7 +3034,7 @@ export default function AdminFeedPanel() {
                               <button
                                 type="button"
                                 onClick={() => copyToClipboard(`tg-${msg.id}`, tgCode)}
-                                className="px-2.5 py-1 bg-zinc-900 border border-zinc-800 hover:border-sky-500/50 text-[8.5px] font-mono text-zinc-400 hover:text-white rounded-md transition flex items-center gap-1"
+                                className="px-2.5 py-1 bg-zinc-900 border border-zinc-800 hover:border-sky-500/50 text-[8.5px] font-mono text-zinc-400 hover:text-white rounded-md transition flex items-center gap-1 cursor-pointer"
                               >
                                 {copyCodeKey === `tg-${msg.id}` ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-sky-400" />}
                                 <span>Telegram Log</span>
@@ -2012,7 +3043,7 @@ export default function AdminFeedPanel() {
                               <button
                                 type="button"
                                 onClick={() => copyToClipboard(`vip-${msg.id}`, vipCode)}
-                                className="px-2.5 py-1 bg-zinc-900 border border-zinc-800 hover:border-amber-500/50 text-[8.5px] font-mono text-zinc-400 hover:text-white rounded-md transition flex items-center gap-1"
+                                className="px-2.5 py-1 bg-zinc-900 border border-zinc-800 hover:border-amber-500/50 text-[8.5px] font-mono text-zinc-400 hover:text-white rounded-md transition flex items-center gap-1 cursor-pointer"
                               >
                                 {copyCodeKey === `vip-${msg.id}` ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-amber-400" />}
                                 <span>Bloomberg VIP Log</span>
@@ -2021,7 +3052,7 @@ export default function AdminFeedPanel() {
                               <button
                                 type="button"
                                 onClick={() => copyToClipboard(`compact-${msg.id}`, compactCode)}
-                                className="px-2.5 py-1 bg-zinc-900 border border-zinc-800 hover:border-emerald-500/50 text-[8.5px] font-mono text-zinc-400 hover:text-white rounded-md transition flex items-center gap-1"
+                                className="px-2.5 py-1 bg-zinc-900 border border-zinc-800 hover:border-emerald-500/50 text-[8.5px] font-mono text-zinc-400 hover:text-white rounded-md transition flex items-center gap-1 cursor-pointer"
                               >
                                 {copyCodeKey === `compact-${msg.id}` ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-emerald-400" />}
                                 <span>Compact Log</span>
@@ -2088,9 +3119,50 @@ export default function AdminFeedPanel() {
               );
             })}
           </div>
+
+          {/* Pagination Controls */}
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between p-4 bg-zinc-950 border border-zinc-900 rounded-2xl mt-4">
+              <div className="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">
+                Showing <span className="text-white font-bold">{Math.min(totalItems, (currentPage - 1) * itemsPerPage + 1)}-{Math.min(totalItems, currentPage * itemsPerPage)}</span> of <span className="text-white font-bold">{totalItems}</span> Broadcasts
+              </div>
+              <div className="flex items-center space-x-2">
+                <button
+                  type="button"
+                  disabled={currentPage === 1}
+                  onClick={() => {
+                    setCurrentPage(p => Math.max(1, p - 1));
+                    document.getElementById('tradepool-terminal-root')?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className="px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-45 disabled:hover:bg-zinc-900 border border-zinc-800 disabled:cursor-not-allowed text-xs font-mono text-zinc-400 hover:text-white rounded-lg transition cursor-pointer"
+                >
+                  &larr; Prev
+                </button>
+                <span className="text-xs font-mono text-zinc-450 px-2">
+                  Page {currentPage} of {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={currentPage === totalPages}
+                  onClick={() => {
+                    setCurrentPage(p => Math.min(totalPages, p + 1));
+                    document.getElementById('tradepool-terminal-root')?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className="px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-45 disabled:hover:bg-zinc-900 border border-zinc-800 disabled:cursor-not-allowed text-xs font-mono text-zinc-440 hover:text-white rounded-lg transition cursor-pointer"
+                >
+                  Next &rarr;
+                </button>
+              </div>
+            </div>
+          )}
+          </>
         )}
 
-      </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
     </div>
   );

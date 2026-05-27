@@ -124,7 +124,7 @@ export default function CourseDetails() {
         body: JSON.stringify({
           amount: parseFloat(course.price),
           currency: 'INR',
-          receipt: `receipt_${course.id}_${Date.now()}`,
+          receipt: `cr_${course.id.substring(0, 8)}_${Date.now()}`,
         }),
       });
 
@@ -378,7 +378,7 @@ export default function CourseDetails() {
 
           {/* Sidebar / Actions */}
           <div className="lg:col-span-1">
-            <div className="sticky top-32 space-y-8">
+            <div className="lg:sticky lg:top-32 space-y-8">
               {/* Enrollment Card */}
               <div className="bg-gradient-to-br from-secondary to-premium-bg border-2 border-premium-border rounded-[2.5rem] p-8 shadow-3xl shadow-accent/5 overflow-hidden relative">
                 <div className="absolute top-0 right-0 w-32 h-32 bg-accent/10 rounded-full blur-3xl -mr-16 -mt-16" />
@@ -399,7 +399,7 @@ export default function CourseDetails() {
                   {isEnrolled ? (
                     <button 
                       onClick={() => navigate(`/learn/${course.id}`)}
-                      className="w-full py-5 bg-accent text-primary rounded-2xl font-black uppercase tracking-[0.3em] text-xs hover:bg-text hover:text-primary transition-all shadow-xl shadow-accent/20 flex items-center justify-center gap-3"
+                      className="w-full py-5 bg-accent text-primary rounded-2xl font-black uppercase tracking-[0.3em] text-xs hover:brightness-110 hover:scale-[1.01] transition-all shadow-xl shadow-accent/20 flex items-center justify-center gap-3"
                     >
                       <span>Continue Evolution</span>
                       <ArrowRight size={18} />
@@ -408,7 +408,7 @@ export default function CourseDetails() {
                     <button 
                       onClick={handleFreeEnroll}
                       disabled={isProcessing}
-                      className="w-full py-5 bg-accent text-primary rounded-2xl font-black uppercase tracking-[0.3em] text-xs hover:bg-text hover:text-primary transition-all shadow-xl shadow-accent/20 flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="w-full py-5 bg-accent text-primary rounded-2xl font-black uppercase tracking-[0.3em] text-xs hover:brightness-110 hover:scale-[1.01] transition-all shadow-xl shadow-accent/20 flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {isProcessing ? (
                         <>
@@ -426,7 +426,7 @@ export default function CourseDetails() {
                     <button 
                       onClick={handleBuyNow}
                       disabled={isProcessing}
-                      className="w-full py-5 bg-accent text-primary rounded-2xl font-black uppercase tracking-[0.3em] text-xs hover:bg-text hover:text-primary transition-all shadow-xl shadow-accent/20 flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="w-full py-5 bg-accent text-primary rounded-2xl font-black uppercase tracking-[0.3em] text-xs hover:brightness-110 hover:scale-[1.01] transition-all shadow-xl shadow-accent/20 flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {isProcessing ? (
                         <>

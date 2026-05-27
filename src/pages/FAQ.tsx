@@ -135,7 +135,7 @@ export default function FAQ() {
               <p className="text-text-muted text-lg mb-12 max-w-xl mx-auto font-body leading-relaxed">If you cannot find the intelligence you require, our elite support desk is standing by to assist your transition.</p>
               
               <div className="flex flex-wrap justify-center gap-8">
-                <a href="mailto:support@tradepoolacademy.com" className="px-14 py-6 bg-accent text-primary rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:bg-text hover:text-primary transition-all shadow-[0_0_30px_rgba(34,197,94,0.2)]">
+                <a href="mailto:infotradepool@gmail.com" className="px-14 py-6 bg-accent text-primary rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:brightness-110 hover:scale-[1.02] transition-all shadow-[0_0_30px_rgba(34,197,94,0.2)]">
                   Open Support Ticket
                 </a>
                 <Link to="/contact" className="px-14 py-6 border border-premium-border text-text rounded-md text-[11px] font-black uppercase tracking-[0.4em] hover:bg-subtle transition-all">

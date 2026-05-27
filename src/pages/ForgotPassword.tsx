@@ -107,7 +107,7 @@ export default function ForgotPassword() {
                     <button 
                       type="submit"
                       disabled={isSubmitting}
-                      className="w-full bg-accent text-primary py-5 rounded-2xl font-black uppercase tracking-[0.2em] text-xs hover:bg-text hover:text-primary transition-all flex items-center justify-center space-x-3 shadow-xl disabled:opacity-50"
+                      className="w-full bg-accent text-primary py-5 rounded-2xl font-black uppercase tracking-[0.2em] text-xs hover:brightness-110 hover:scale-[1.02] transition-all flex items-center justify-center space-x-3 shadow-xl disabled:opacity-50"
                     >
                       {isSubmitting ? (
                         <Loader2 className="w-5 h-5 animate-spin" />

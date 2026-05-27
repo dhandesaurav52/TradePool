@@ -120,5 +120,11 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isAdmin();
     }
+
+    // Broker Referral Links
+    match /broker_referrals/{brokerId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
   }
 }

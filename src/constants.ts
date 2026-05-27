@@ -14,7 +14,8 @@ export const STORAGE_KEYS = {
   JOB_OPENINGS: "jobOpenings",
   COURSES: "courses",
   ENROLLMENTS: "enrollments",
-  BROADCAST_MESSAGES: "broadcast_messages"
+  BROADCAST_MESSAGES: "broadcast_messages",
+  BROKER_REFERRALS: "broker_referrals"
 };
 
 export const SEED_COURSES = [
@@ -198,3 +199,29 @@ export const SEED_LANDING_SECTIONS = [
     ]
   }
 ];
+
+export const SEED_BROKER_REFERRALS = [
+  {
+    id: "broker-exness",
+    brokerName: "Exness",
+    logoUrl: "https://images.unsplash.com/photo-1611974714658-75d4f11a83e9?q=80&w=200&auto=format&fit=crop",
+    referralLink: "https://exness.com",
+    description: "Extremely low spreads, instant automated withdrawals, and trusted by millions of global traders.",
+    rating: 5,
+    badge: "Low Spreads",
+    order: 0,
+    isVisible: true
+  },
+  {
+    id: "broker-xm",
+    brokerName: "XM Broker",
+    logoUrl: "https://images.unsplash.com/photo-1590283603385-17ffb3a7f29f?q=80&w=200&auto=format&fit=crop",
+    referralLink: "https://xm.com",
+    description: "Excellent execution speeds, $100 trading rewards for new users, and 24/7 technical support.",
+    rating: 5,
+    badge: "Highly Recommended",
+    order: 1,
+    isVisible: true
+  }
+];
+

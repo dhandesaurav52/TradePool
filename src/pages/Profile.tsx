@@ -64,7 +64,7 @@ export default function Profile() {
             transition={{ delay: 0.1 }}
             className="lg:col-span-1"
           >
-            <div className="premium-card p-8 sticky top-32">
+            <div className="premium-card p-8 lg:sticky lg:top-32">
               <div className="relative group mx-auto w-32 h-32 mb-6">
                 <div className="w-full h-full rounded-2xl overflow-hidden border-2 border-accent/20 transition-colors">
                   {user.photoURL ? (

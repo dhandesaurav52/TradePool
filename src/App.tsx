@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { storage } from './lib/storage';
 import { AuthProvider } from './lib/AuthContext';
+import { MarketDataProvider } from './hooks/useMarketData';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 
@@ -91,7 +92,7 @@ export default function App() {
     initStorage();
 
     // Initialize theme
-    const savedTheme = localStorage.getItem('theme') || 'light';
+    const savedTheme = localStorage.getItem('theme') || 'dark';
     if (savedTheme === 'light') {
       document.documentElement.classList.add('light');
       document.documentElement.classList.remove('dark');
@@ -104,9 +105,11 @@ export default function App() {
   return (
     <Router>
       <AuthProvider>
-        <Layout>
-          <AnimatedRoutes />
-        </Layout>
+        <MarketDataProvider>
+          <Layout>
+            <AnimatedRoutes />
+          </Layout>
+        </MarketDataProvider>
       </AuthProvider>
     </Router>
   );
